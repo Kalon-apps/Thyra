@@ -12,9 +12,13 @@ final class BrewExtension: LauncherExtension {
     private let host: ExtensionHost
     private let brew = BrewInstaller()
 
+    private var catalogs: [Brew.Action: Brew.Catalog] = [:]
+    private var loading = Set<Brew.Action>()
+
     init(host: ExtensionHost) {
         self.host = host
-        brew.onChange = {
+        brew.onChange = { [weak self] in
+            self?.catalogs[.uninstall] = nil
             host.refresh("apps")
             host.refresh(Self.logModeName)
         }
@@ -30,12 +34,72 @@ final class BrewExtension: LauncherExtension {
     }
 
     func lead(for query: String) -> [PanelItem] {
-        if let (action, args) = Brew.command(fromQuery: query) { return [item(action, args)] }
+        if let (action, args) = Brew.command(fromQuery: query) {
+            return action == .upgrade ? [item(action, args)] : suggestions(action, args)
+        }
+        // The Lua command parser requires a package. Start loading while the user is typing.
+        if query.first?.lowercased() == "b" {
+            let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+            if words.count == 2, words[0] == "brew" {
+                if words[1] == "install" { return suggestions(.install, []) }
+                if ["uninstall", "rm", "remove"].contains(words[1]) { return suggestions(.uninstall, []) }
+            }
+        }
         guard query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         return brew.recent.map { item($0.action, $0.args) }
     }
 
-    func panelDidClose() { brew.clearFinished() }
+    func panelDidClose() {
+        brew.clearFinished()
+        catalogs.removeAll()
+    }
+
+    private func suggestions(_ action: Brew.Action, _ args: [String]) -> [PanelItem] {
+        if catalogs[action] == nil, loading.insert(action).inserted {
+            Task {
+                catalogs[action] = await Task.detached(priority: .userInitiated) {
+                    Self.loadCatalog(action)
+                }.value
+                loading.remove(action)
+                host.refresh("apps")
+            }
+        }
+        var matches = catalogs[action]?.matches(args) ?? []
+        // Preserve literal commands for custom taps, flags and multiple packages.
+        if !args.isEmpty, !matches.contains(args), !matches.contains(where: { [$0[1]] == args }) {
+            matches.append(args)
+        }
+        return matches.map { match in
+            // A partial name must never remove an app on the first Return.
+            if action == .uninstall, match != args, [match.last ?? ""] != args {
+                let name = match.joined(separator: " ")
+                return PanelItem(title: "Uninstall " + name, symbol: "shippingbox",
+                                 kind: ItemKind(label: "Review"), keepsOpen: true) { [unowned self] in
+                    host.setQuery("brew uninstall " + name)
+                }
+            }
+            return item(action, match)
+        }
+    }
+
+    private nonisolated static func loadCatalog(_ action: Brew.Action) -> Brew.Catalog {
+        func names(_ command: String, _ flag: String) -> String {
+            guard let path = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first(where: {
+                FileManager.default.isExecutableFile(atPath: $0)
+            }) else { return "" }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = action == .install ? [command] : ["list", "-1", flag]
+            process.standardError = FileHandle.nullDevice
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            do { try process.run() } catch { return "" }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : ""
+        }
+        return Brew.Catalog(formulae: names("formulae", "--formula"), casks: names("casks", "--cask"))
+    }
 
     private static let logModeName = "brew-log"
 

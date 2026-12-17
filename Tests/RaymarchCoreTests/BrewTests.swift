@@ -17,3 +17,17 @@ import Testing
         #expect(result?.latest == "Downloading My App.zip")
     }
 }
+
+@Suite struct BrewSearchTests {
+    let catalog = Brew.Catalog(formulae: "git\ngit-lfs\n--help\n", casks: "google-chrome\nfirefox\ngithub\n")
+
+    @Test func rankedSuggestions() {
+        #expect(catalog.matches(["git"]).first == ["--formula", "git"])
+        #expect(catalog.matches(["GCm"]) == [["--cask", "google-chrome"]])
+        #expect(catalog.matches(["google", "chr"]) == [["--cask", "google-chrome"]])
+        #expect(catalog.matches(["--cask", "git"]) == [["--cask", "github"]])
+        #expect(catalog.matches(["--force", "git"]).isEmpty)
+        #expect(catalog.matches([]).count == 5)
+        #expect(catalog.matches(["--formula"]).count == 2)
+    }
+}

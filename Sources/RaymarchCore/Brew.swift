@@ -54,3 +54,29 @@ public enum Brew {
     public static func status(forLine raw: String) -> String? { progress([raw])?.latest }
     public static func isError(_ line: String) -> Bool { progress([line])?.error ?? false }
 }
+
+extension Brew {
+    public struct Catalog: Sendable {
+        private let packages: [[String]]
+        private let index: SearchIndex
+
+        public init(formulae: String, casks: String) {
+            func entries(_ text: String, _ flag: String) -> [[String]] {
+                text.split(whereSeparator: \.isNewline).compactMap { name in
+                    guard !name.hasPrefix("-"), !name.contains(where: \.isWhitespace) else { return nil }
+                    return [flag, String(name)]
+                }
+            }
+            packages = (entries(formulae, "--formula") + entries(casks, "--cask")).sorted { $0[1] < $1[1] }
+            index = SearchIndex(names: packages.map { $0[1] })
+        }
+
+        public func matches(_ args: [String]) -> [[String]] {
+            let flag = args.first.flatMap { ["--formula", "--cask"].contains($0) ? $0 : nil }
+            let words = args.dropFirst(flag == nil ? 0 : 1)
+            guard !words.contains(where: { $0.hasPrefix("-") }) else { return [] }
+            let ids = words.isEmpty ? Array(packages.indices) : index.rank(words.joined(separator: " "))
+            return ids.lazy.map { packages[$0] }.filter { flag == nil || $0[0] == flag }.prefix(12).map { $0 }
+        }
+    }
+}
