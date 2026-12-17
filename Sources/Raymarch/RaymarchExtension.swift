@@ -46,6 +46,15 @@ final class RaymarchExtension: LauncherExtension {
 
     var commands: [Command] {
         var all = [Command(id: "restart") { Self.restartApp() },
+         Command(id: "accessibility", customTitle: "Raymarch Accessibility", stateTitle: {
+             AXIsProcessTrusted() ? "Raymarch Accessibility · Allowed" : "Raymarch Accessibility · Access needed"
+         }, defaultSymbol: "accessibility") {
+             // Asking puts Raymarch into the list of System Settings, where it only needs to be switched on.
+             if !AXIsProcessTrusted() { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                 NSWorkspace.shared.open(url)
+             }
+         },
          Command(id: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
          Command(id: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") },

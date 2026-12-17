@@ -8,8 +8,7 @@ enum SelectedText {
     /// Asks Accessibility first; when the app doesn't expose its selection and `allowCopy` is set,
     /// sends cmd+c and restores the pasteboard afterwards.
     static func read(allowCopy: Bool) -> String? {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(options) else { return nil }
+        guard AXIsProcessTrusted() else { return nil }
         if let s = viaAccessibility(), !s.isEmpty { return s }
         return allowCopy ? viaCopy() : nil
     }

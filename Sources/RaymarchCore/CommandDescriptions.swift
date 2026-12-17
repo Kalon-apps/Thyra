@@ -44,6 +44,7 @@ public enum CommandDescriptions {
         "downloads:show_last_media": "Show the most recently downloaded image or video",
 
         "raymarch:dredge": "Find apps and commands hidden from the search (buried) and put them back; unhide, restore",
+        "raymarch:accessibility": "Show whether Raymarch may paste, type and read menus, and open that permission in System Settings",
         "raymarch:restart": "Restart Raymarch; relaunch and reload the launcher",
         "raymarch:usage": "Show how often each command was run; statistics",
         "raymarch:settings": "Show and change the Raymarch settings; configuration, preferences",

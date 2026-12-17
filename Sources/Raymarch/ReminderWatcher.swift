@@ -23,7 +23,7 @@ final class ReminderWatcher {
             guard app?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
             MainActor.assumeIsolated { self?.onHit() }
         }
-        guard tap == nil, !combos.isEmpty else { return }
+        guard tap == nil, !combos.isEmpty, CGPreflightListenEventAccess() || AXIsProcessTrusted() else { return }
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
         let me = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,

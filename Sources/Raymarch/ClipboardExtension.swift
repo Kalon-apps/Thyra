@@ -50,8 +50,7 @@ final class ClipboardExtension: LauncherExtension {
         if typing != nil { stopTyping(); return }
         let strokes = Typewrite.strokes(NSPasteboard.general.string(forType: .string) ?? "")
         guard !strokes.isEmpty else { return }
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(options) else {
+        guard AXIsProcessTrusted() else {
             NSLog("raymarch: grant Accessibility permission to typewrite the clipboard")
             return
         }
