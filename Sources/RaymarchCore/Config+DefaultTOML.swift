@@ -341,14 +341,11 @@ extension Config {
     [extensions.brew]
     enabled = true
 
-    # Uninstall: on an app in the root search, Actions > Uninstall (keybinds.uninstall, cmd+x) shows what
-    # goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
-    # agents). Enter on a file keeps it; Enter on the first row uninstalls. The app and its files go to
-    # the Trash, so they can be put back. For an app that a Homebrew cask installed, brew then removes the
-    # cask (uninstall --zap --force). Finder asks for an administrator when an item needs one.
-    # Apps of macOS have no such action.
+    # Uninstall Applications (uninstall:applications) searches apps. Cmd+X on an app also opens review.
+    # Related files stay by default. Enter toggles a file or the whole list. Enter on the first row
+    # moves the app and selected files to Trash and unregisters its Homebrew cask if enabled.
     [extensions.uninstall]
-    enabled = false
+    enabled = true
     brew = true          # remove an app that a cask installed with Homebrew; false = always the Trash
 
     # System Settings: system_settings:search searches the panes of System Settings and the options in

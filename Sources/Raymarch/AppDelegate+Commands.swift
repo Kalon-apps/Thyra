@@ -11,6 +11,7 @@ extension AppDelegate {
         if let i = CommandLine.arguments.firstIndex(of: "--uninstall") {
             let next = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : ""
             if next.hasSuffix(".app") { return uninstaller.reviewMode(forAppAt: next) }
+            if uninstallOn { return uninstaller.appMode }
         }
         // Preview word lookups with --query.
         if CommandLine.arguments.contains("--synonyms") { return dictionary.synonymMode }

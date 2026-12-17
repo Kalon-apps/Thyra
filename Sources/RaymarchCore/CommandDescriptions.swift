@@ -50,6 +50,7 @@ public enum CommandDescriptions {
         "raymarch:keybinds": "Show the keyboard shortcuts and hotkeys; key bindings",
         "raymarch:extensions": "Turn extensions on or off; enable or disable plugins",
 
+        "uninstall:applications": "Search apps and review related files before moving them to Trash",
         "brew:install": "Install a package or app with Homebrew",
         "brew:uninstall": "Remove a package or app installed with Homebrew",
         "brew:upgrade": "Upgrade all Homebrew packages and apps to their newest versions; update software",

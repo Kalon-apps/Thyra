@@ -1,14 +1,8 @@
 import AppKit
 import RaymarchCore
 
-/// Uninstall, in an app's actions menu (keybinds.uninstall), removes the app and what it left behind.
-/// It shows what goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
-/// agents). Enter on a file keeps it or marks it again; Enter on the first row uninstalls. The app and
-/// its files go to the Trash, so they can be put back. For an app that a Homebrew cask installed, brew
-/// then removes the cask (uninstall --zap --force), so Homebrew knows. The app goes first: brew copies
-/// an app back into its Caskroom before it removes it, which takes long, and a brew that stops there
-/// leaves a cask that it can't remove again. An item that Raymarch may not move is given to Finder,
-/// which asks for an administrator. Apps of macOS are not listed.
+/// Search installed apps or use the Uninstall action on an app. Review defaults to keeping user data.
+/// Move the app first so Homebrew need not copy it back into the Caskroom. Never zap unlisted files.
 @MainActor
 final class UninstallExtension: LauncherExtension {
     static let id = "uninstall"
@@ -20,6 +14,28 @@ final class UninstallExtension: LauncherExtension {
     init(host: ExtensionHost) { self.host = host }
 
     func apply(_ s: ExtensionSettings) throws { usesBrew = try s.bool("brew") }
+
+    var commands: [Command] {
+        [Command(id: "applications", customTitle: "Uninstall Applications", keepsOpen: true,
+                 defaultSymbol: "trash") { [unowned self] in host.present(appMode, "") }]
+    }
+
+    var appMode: PanelMode {
+        let choices = apps.filter {
+            Self.offers($0.path) && FileManager.default.fileExists(atPath: $0.path)
+                && AppUninstall.refusal(appPath: $0.path, bundleID: Bundle(path: $0.path)?.bundleIdentifier) == nil
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return PanelMode(name: Self.id, placeholder: "Search applications to uninstall", search: { [unowned self] text in
+            let q = text.trimmingCharacters(in: .whitespaces)
+            let matches = q.isEmpty ? choices : Fuzzy.rank(q, choices, limit: .max, name: \.name)
+            return PanelResults(count: matches.count) { [unowned self] index in
+                let app = matches[index]
+                return PanelItem(title: app.name, iconPath: app.path,
+                                 kind: ItemKind(label: (app.path as NSString).abbreviatingWithTildeInPath, standalone: true),
+                                 keepsOpen: true) { [unowned self] in review(path: app.path, name: app.name) }
+            }
+        }, onClose: host.backToRoot)
+    }
 
     // MARK: The app
 
@@ -73,6 +89,7 @@ final class UninstallExtension: LauncherExtension {
     private var sizes: [URL: Int64] = [:]
 
     private func review(_ app: App) {
+        if case .working = phase { return host.show(reviewMode, "") }
         prepare(app)
         host.show(reviewMode, "")
     }
@@ -99,7 +116,7 @@ final class UninstallExtension: LauncherExtension {
         let t = Target(app: app, bundleID: id, cask: casks.token(appPath: app.path, bundleID: id), leftovers: left)
         target = t
         phase = .review
-        keep = []
+        keep = Set(left)
         sizes = [:]
         let urls = [URL(fileURLWithPath: app.path)] + left
         Task {
@@ -139,24 +156,33 @@ final class UninstallExtension: LauncherExtension {
                 let going = [appURL] + t.leftovers.filter { !keep.contains($0) }
                 let known = going.compactMap { sizes[$0] }
                 let total = known.count == going.count ? Self.text(known.reduce(0, +)) : "…"
-                // brew's zap would take a file that is marked to stay.
-                let how = t.cask == nil ? "to the Trash" : keep.isEmpty ? "to the Trash, then brew --zap" : "to the Trash, then brew"
+                let how = t.cask.map { "Trash + brew uninstall " + $0 } ?? "to the Trash"
                 var rows = [PanelItem(title: "Uninstall \(t.app.name)", symbol: "xmark.bin",
                                       kind: ItemKind(label: "\(going.count) \(going.count == 1 ? "item" : "items"), \(total): \(how)", standalone: true), keepsOpen: true) { [unowned self] in perform() },
                             PanelItem(title: (t.app.path as NSString).abbreviatingWithTildeInPath, iconPath: t.app.path,
                                       kind: ItemKind(label: sizes[appURL].map(Self.text) ?? "…", standalone: true), keepsOpen: true) {}]
+                if !t.leftovers.isEmpty {
+                    let allKept = keep.count == t.leftovers.count
+                    rows.append(PanelItem(title: allKept ? "Move all related files to Trash" : "Keep all related files",
+                                          symbol: allKept ? "trash" : "arrow.uturn.backward",
+                                          kind: ItemKind(label: "\(keep.count) of \(t.leftovers.count) kept", standalone: true),
+                                          keepsOpen: true) { [unowned self] in
+                        keep = allKept ? [] : Set(t.leftovers)
+                        host.refresh(Self.reviewName)
+                    })
+                }
                 for url in t.leftovers {
                     let kept = keep.contains(url)
                     let size = sizes[url].map(Self.text) ?? "…"
                     rows.append(PanelItem(title: (url.path as NSString).abbreviatingWithTildeInPath, iconPath: kept ? nil : url.path, symbol: "minus.circle",
-                                          kind: ItemKind(label: kept ? "Stays (↩ removes it)" : "\(size) (↩ keeps it)", standalone: true),
+                                          kind: ItemKind(label: kept ? "Keep · ↩ to trash" : "\(size) · Trash · ↩ to keep", standalone: true),
                                           keepsOpen: true) { [unowned self] in
                         if kept { keep.remove(url) } else { keep.insert(url) }
                         host.refresh(Self.reviewName)
                     })
                 }
                 if t.leftovers.isEmpty {
-                    rows.append(PanelItem(title: "No other files of it were found in ~/Library", symbol: "info.circle", keepsOpen: true) {})
+                    rows.append(PanelItem(title: "No related files found in ~/Library", symbol: "info.circle", keepsOpen: true) {})
                 }
                 return PanelResults(rows)
             }
@@ -181,9 +207,9 @@ final class UninstallExtension: LauncherExtension {
             say("Moving the app to the Trash…")
             let appItems = [appURL].filter { FileManager.default.fileExists(atPath: $0.path) }
             var failed = await Task.detached(priority: .userInitiated) { Self.trash(appItems) }.value
-            if let cask = t.cask, usesBrew {
+            if let cask = t.cask, usesBrew, failed.isEmpty, !appItems.isEmpty {
                 say("brew uninstall \(cask)…")
-                let args = AppUninstall.brewArguments(cask: cask, zap: kept.isEmpty)
+                let args = AppUninstall.brewArguments(cask: cask, zap: false)
                 let problem = await Task.detached(priority: .userInitiated) { Self.brew(args) }.value
                 if let problem {
                     rows.append(Row(title: "Homebrew did not remove \(cask): \(problem)", symbol: "exclamationmark.triangle", label: "brew still lists it"))
@@ -192,7 +218,7 @@ final class UninstallExtension: LauncherExtension {
                 }
             }
             say("Moving files to the Trash…")
-            let rest = t.leftovers.filter { !kept.contains($0) && FileManager.default.fileExists(atPath: $0.path) }
+            let rest = appItems.isEmpty || !failed.isEmpty ? [] : t.leftovers.filter { !kept.contains($0) && FileManager.default.fileExists(atPath: $0.path) }
             failed += await Task.detached(priority: .userInitiated) { Self.trash(rest) }.value
             // brew can remove what Raymarch could not.
             failed = failed.filter { FileManager.default.fileExists(atPath: $0.url.path) }
