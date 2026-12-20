@@ -16,7 +16,7 @@ TAP=${TAP:-SylvanFranklin/homebrew-raymarch}
 
 OUT=.build/release-app
 EMPTY=$(mktemp -d)
-BUILD=$(XDG_CONFIG_HOME="$EMPTY" SIGN_IDENTITY=self scripts/bundle.sh "$OUT")
+BUILD=$(XDG_CONFIG_HOME="$EMPTY" SIGN_IDENTITY=self RAYMARCH_REQUIRE_VAULT=1 scripts/bundle.sh "$OUT")
 APP=$(echo "$BUILD" | tail -n 1)
 # Check the actual signed modules and the standalone Lua helper before publishing.
 codesign --verify --deep --strict "$APP"

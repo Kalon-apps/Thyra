@@ -52,6 +52,9 @@ final class RaymarchExtension: LauncherExtension {
         case settings, keybinds, extensions
 
         func contains(_ s: Setting) -> Bool {
+            #if !RAYMARCH_VAULT
+            if s.table == ["extensions", "passwords"] { return false }
+            #endif
             if self == .extensions { return s.table.count == 2 && s.table[0] == "extensions" && s.key == "enabled" }
             let shortcut = s.path == "hotkey" || s.table.first == "keybinds" || s.table.first == "hotkeys"
             return self == .keybinds ? shortcut : !shortcut
