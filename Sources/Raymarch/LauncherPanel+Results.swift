@@ -8,10 +8,17 @@ extension LauncherPanel {
         let typed = !query.isEmpty
         if placeholder.isHidden != typed { placeholder.isHidden = typed }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
-        let height = config.search.expanded || (mode.showsDetail && mode.gridCellSize == nil) ? a.height
+        var height = config.search.expanded || (mode.showsDetail && mode.gridCellSize == nil) ? a.height
             : headerHeight + resultsHeight + footerHeight
-        layoutFooter(height: height)
         layoutMenu(height: height)
+        // A compact search can have one result but several actions. Keep the whole
+        // popup below the search field and give the space back when it closes.
+        if !config.search.expanded, !actionsMenuView.isHidden {
+            let extra = max(0, headerHeight + a.padding / 2 - actionsMenuView.frame.minY)
+            height += extra
+            actionsMenuView.frame.origin.y += extra
+        }
+        layoutFooter(height: height)
 
         // Keep the top edge fixed while the panel grows and shrinks.
         let top = frame.maxY
