@@ -440,25 +440,27 @@ extension Config {
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
 
-    # Passwords: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
-    # that the master password opens; the key is kept in the macOS keychain, so the master password is
-    # asked for each unlock session. passwords:search lists the entries; Enter pastes the password.
+    # Passwords: the panel for raymarch-vault, a password manager that is a program of its own (brew install
+    # sylvanfranklin/raymarch/raymarch-vault). Entries are sealed on disk (ChaCha20-Poly1305) with a key that
+    # the master password opens. passwords:search lists the entries; Enter pastes the password.
     # cmd+return pastes the user name. passwords:username pastes the user name instead, and cmd+return the password. passwords:add makes an entry with a random password.
     # passwords:import lists three sources: a KeePassXC database (needs keepassxc-cli), a Proton Pass
     # export (Settings › Export, no passphrase) and the CSV of Apple Passwords (File › Export All Passwords
     # to File). An import done twice, or on two devices, adds nothing twice. passwords:lock forgets the key
-    # on this device. Keys are held only in memory, not saved for automatic unlocking.
+    # on this device. Until unlock_days end, Raymarch keeps the key in its keychain item, and gives it only
+    # to the raymarch-vault it came from, by its code signature.
     # Browser: passwords:browser_setup writes an extension for Chrome and browsers made from it, and shows
     # how to load it. On a login field the extension lists the logins of that site; a click fills one.
-    # It asks this app through a socket that only your user can open; the key stays here. A login is
+    # It asks raymarch-vault through a socket that only your user can open; the key stays there. A login is
     # for a site by its address, or after you chose it there in the extension's popup. passwords:sites
     # lists the pages where a login was filled; Enter opens one.
-    # Sync: your devices in the tailnet that run Raymarch with this extension keep the same entries.
+    # Sync: your devices in the tailnet that run raymarch-vault keep the same entries.
     # Each listens on its Tailscale address only (port) and answers your own devices only; what they
     # send is sealed with the vault's key. The first use on a new device finds the vault of another
     # device that is on and asks for its master password. passwords:sync syncs now and lists each device.
     [extensions.passwords]
     enabled = false
+    cli = ""             # path of raymarch-vault; empty = ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
     dir = ""             # where the vault is kept; empty = ~/Library/Application Support/raymarch-vault
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
     paste_other = true   # cmd+return (keybinds.open_in_app) on an entry pastes the other field: the user name in passwords:search

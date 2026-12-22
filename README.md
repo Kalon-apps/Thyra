@@ -24,21 +24,9 @@ Press `⌥Space` to open the launcher. Type an app or command name and press `Re
 | macOS | `macos:procs`, `macos:ports` | Find a process by CPU use or see which process owns a port. |
 | Spotify | `spotify:ai`, `spotify:play_pause` | Describe a mood to start a playlist, or toggle playback. |
 | Devices | `bluetooth:devices`, `wifi:join` | Connect a paired device or join a network. |
-| Vault | `passwords:search`, `passwords:username`, `passwords:add` | Paste a password or username, or create a login. |
-| Vault management | `passwords:import`, `passwords:audit`, `passwords:sync`, `passwords:lock` | Import logins, review weak or reused passwords, sync across your tailnet, or lock this device. |
-| Browser autofill | `passwords:browser_setup`, `passwords:sites` | Set up autofill in a Chromium browser or open a saved site. |
 | App removal | `[extensions.uninstall]` | Select an app and press `⌘X`. Review its files before removal. For a Homebrew cask, Raymarch also runs `brew uninstall --zap --force`. |
 | Words | `words:dictionary`, `words:synonym_search` | Look up definitions or synonyms in the macOS dictionaries. Press Enter to copy a result. |
 | Semantic search | `[extensions.semantic]` | Find an app or command by meaning with a local embeddings server. |
-| Transcription | `transcribe:record`, `transcribe:history`, `transcribe:models` | Dictate on device, browse past transcripts, or check model downloads. |
-
-**Browser setup.** Run `passwords:browser_setup`. Open `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose the folder shown in Finder. Press `⌘⇧L` to fill the last login used on a site. Credential reads and writes require macOS authentication. Entries match exact origins; choose a login in the popup search to explicitly link another origin.
-
-**Vault security.** The master password is asked once every 7 days (`extensions.passwords.unlock_days`; 0 = until quit). The unlock lasts across sleep, screen lock and restarts: the vault key stays in a keychain item that only Raymarch reads without a prompt. `auto_lock_after` (seconds of inactivity) and `lock_on_sleep` lock sooner; both are off by default. `passwords:lock` locks and removes the kept key. The browser extension fills with ⌘↩ and needs no prompt when a signed Chromium browser started its host; any other caller gets a Touch ID prompt (`browser_confirm = true` prompts for the browser too). For a compromised key, use the vault CLI’s `recover NEW_DIRECTORY` command to create a fresh key and sync identity; changing the master password alone does not revoke a stolen key.
-
-**Audit actions.** On an individual password in `passwords:audit`, open `⌘K` for **Dismiss from Audit** (`⌘⇧D`) or **Set as Guaranteed Current** (`⌘⇧G`). Dismissal keeps the password saved; `passwords:search` offers **Restore to Audit**. Confirmation records your assertion, ranks it before guesses, and leaves weakness/reuse warnings active. Reviews are encrypted and synced, and expire when credentials change.
-
-**Transcription install.** Run `brew install sylvanfranklin/raymarch/raymarch-transcribe`. The first model download is about 820 MB.
 
 ### spotify:ai
 
@@ -55,6 +43,39 @@ corresponding existing playlist in the background. If Spotify is closed,
 Raymarch starts it hidden. It doesn't create or save playlists.
 If the model is off or unreachable, Raymarch tries keyword matching.
 If nothing fits, you can open the request in Spotify search.
+
+## Plugins
+
+A plugin is a separate program with its own releases. Raymarch contains no plugin code and works without
+any plugin. Install one with Homebrew, then turn on its extension. Raymarch starts the program and talks to
+it through pipes.
+
+| Plugin | Install | Extension | Use |
+| --- | --- | --- | --- |
+| raymarch-vault | `brew install sylvanfranklin/raymarch/raymarch-vault` | `[extensions.passwords]` | A password manager. It syncs across your tailnet and fills logins in Chromium browsers. |
+| [raymarch-transcribe](https://github.com/SylvanFranklin/raymarch-transcribe) | `brew install sylvanfranklin/raymarch/raymarch-transcribe` | `[extensions.transcribe]` | Dictation on device. The first model download is about 820 MB. |
+
+### raymarch-vault
+
+| Commands | Use |
+| --- | --- |
+| `passwords:search`, `passwords:username`, `passwords:add` | Paste a password or username, or create a login. |
+| `passwords:import`, `passwords:audit`, `passwords:sync`, `passwords:lock` | Import logins, review weak or reused passwords, sync across your tailnet, or lock this device. |
+| `passwords:browser_setup`, `passwords:sites` | Set up autofill in a Chromium browser or open a saved site. |
+
+The source of raymarch-vault is not public. The Homebrew formula installs a signed binary.
+
+**Browser setup.** Run `passwords:browser_setup`. Open `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose the folder shown in Finder. Press `⌘⇧L` to fill the last login used on a site. Entries match exact origins; choose a login in the popup search to explicitly link another origin.
+
+**Vault security.** The master password is asked once every 7 days (`extensions.passwords.unlock_days`; 0 = until quit). The unlock lasts across sleep, screen lock and restarts: the vault key stays in a keychain item that only Raymarch reads without a prompt, and Raymarch gives it only to the raymarch-vault it came from (checked by code signature). `auto_lock_after` (seconds of inactivity) and `lock_on_sleep` lock sooner; both are off by default. `passwords:lock` locks and removes the kept key. The browser extension fills with ⌘↩ and needs no prompt when a signed Chromium browser started its host; any other caller gets a Touch ID prompt (`browser_confirm = true` prompts for the browser too). For a compromised key, use the vault CLI’s `recover NEW_DIRECTORY` command to create a fresh key and sync identity; changing the master password alone does not revoke a stolen key.
+
+**Audit actions.** On an individual password in `passwords:audit`, open `⌘K` for **Dismiss from Audit** (`⌘⇧D`) or **Set as Guaranteed Current** (`⌘⇧G`). Dismissal keeps the password saved; `passwords:search` offers **Restore to Audit**. Confirmation records your assertion, ranks it before guesses, and leaves weakness/reuse warnings active. Reviews are encrypted and synced, and expire when credentials change.
+
+### raymarch-transcribe
+
+| Commands | Use |
+| --- | --- |
+| `transcribe:record`, `transcribe:history`, `transcribe:models` | Dictate, browse past transcripts, or check model downloads. |
 
 ## Configuration
 
@@ -213,14 +234,7 @@ make run
 ```
 
 Run `make setup` in each new worktree to check out the pinned Lua library.
-The launcher builds without the transcription source or the Vault submodule.
-Without Vault, the `passwords:*` commands, browser autofill and Vault-specific
-tests are unavailable. KeePassXC still works.
-
-If you have access to Vault, run `git submodule update --init -- Vault` before
-building or testing. Subsequent setup and install runs keep it at the pinned
-commit, and `make setup` in a linked worktree also checks it out. Release builds
-published with `make release` require Vault.
+[Plugins](#plugins) are separate programs: the launcher builds and passes its tests without them.
 
 | Command | Use |
 | --- | --- |

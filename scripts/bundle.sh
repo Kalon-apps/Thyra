@@ -15,14 +15,7 @@ APP="$OUT/Raymarch.app"
 BUNDLE_ID=${BUNDLE_ID:-dev.raymarch.Raymarch}
 
 [ -f Vendor/Lua/onelua.c ] || git submodule update --init -- Vendor/Lua
-if [ ! -f Vault/Package.swift ]; then
-  if [ -e Vault/.git ] || [ -n "${RAYMARCH_REQUIRE_VAULT:-}" ]; then
-    echo "bundle: Vault/Package.swift is missing. Initialize the Vault submodule first." >&2
-    exit 1
-  fi
-  echo "bundle: building without Vault (passwords and browser autofill unavailable)" >&2
-fi
-swift build --manifest-cache none -c release --product raymarch
+swift build -c release --product raymarch
 BIN="$(swift build -c release --show-bin-path)/raymarch"
 
 rm -rf "$APP"

@@ -624,16 +624,3 @@ final class TranscribeExtension: LauncherExtension {
 }
 
 /// Splits a stream into lines; used only from one file handle's serial readability handler.
-private final class LineBuffer: @unchecked Sendable {
-    private var pending = Data()
-
-    func add(_ chunk: Data) -> [Data] {
-        pending.append(chunk)
-        var lines: [Data] = []
-        while let nl = pending.firstIndex(of: 0x0A) {
-            lines.append(Data(pending[pending.startIndex..<nl]))
-            pending.removeSubrange(pending.startIndex...nl)
-        }
-        return lines
-    }
-}

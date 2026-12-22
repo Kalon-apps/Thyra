@@ -1,15 +1,9 @@
 import AppKit
 import RaymarchCore
-#if RAYMARCH_VAULT
-import VaultKit
 
-// A browser started this program as the host of the passwords extension (its origin is the argument):
-// pass its messages to the running Raymarch and exit. No app starts.
-if NativeHost.isCall(CommandLine.arguments) { NativeHost.run() }
-#else
-// An existing browser registration must never start a second launcher.
+// raymarch-vault is the browser extension's host. A registration made when Raymarch was must not start
+// a second launcher; the vault replaces it when it starts.
 if CommandLine.arguments.dropFirst().first?.hasPrefix("chrome-extension://") == true { exit(1) }
-#endif
 
 let args = CommandLine.arguments.dropFirst()
 
@@ -56,9 +50,6 @@ for flag in ["--icon", "--icon-sheet", "--iconset"] {
 }
 
 if args.contains("--check") {
-    #if !RAYMARCH_VAULT
-    print("passwords: unavailable (built without Vault)")
-    #endif
     do {
         let url = try ConfigLocation.ensureExists()
         let c = try Config.load(from: url)
