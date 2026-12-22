@@ -27,6 +27,8 @@ if [ -z "${INSTALL_LOCK_HELD:-}" ] && COMMON=$(git rev-parse --git-common-dir 2>
 fi
 
 MAIN=${INTEGRATION_BRANCH:-main}
+# Keep Vault enabled when a worktree with the submodule installs from a fresh main checkout.
+if [ -e Vault/.git ]; then export RAYMARCH_REQUIRE_VAULT=1; fi
 BRANCH=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
 if [ -z "${INSTALL_BRANCH:-}" ] && [ "$BRANCH" != "$MAIN" ] && git rev-parse -q --verify "refs/heads/$MAIN" >/dev/null 2>&1; then
   [ -n "$BRANCH" ] || die "HEAD is not on a branch; check out a branch, or set INSTALL_BRANCH=1 to install this tree as it is"
@@ -53,7 +55,7 @@ fi
 # Integration can advance the vault gitlink without moving its checkout. Build the exact
 # committed dependency, and never replace a submodule's uncommitted source changes.
 git submodule foreach --quiet 'git diff --quiet && git diff --cached --quiet' || die "a submodule has uncommitted changes; commit them before installing"
-git submodule update --init || die "could not check out the committed submodules"
+make setup || die "could not check out the committed submodules"
 
 DEST_DIR=${INSTALL_DIR:-$HOME/Applications}
 DEST="$DEST_DIR/Raymarch.app"

@@ -206,10 +206,20 @@ input out of shell commands such as `os.execute`.
 ## Development
 
 ```sh
-git clone --recurse-submodules https://github.com/SylvanFranklin/raymarch.git
+git clone https://github.com/SylvanFranklin/raymarch.git
 cd raymarch
+make setup
 make run
 ```
+
+Run `make setup` in each new worktree to check out the pinned Lua library.
+The launcher builds without the transcription source or the Vault submodule.
+Without Vault, the `passwords:*` commands, browser autofill and Vault-specific
+tests are unavailable. KeePassXC still works.
+
+If you have access to Vault, run `git submodule update --init -- Vault` before
+building or testing. Subsequent setup and install runs keep it at the pinned
+commit. Release builds published with `make release` require Vault.
 
 | Command | Use |
 | --- | --- |

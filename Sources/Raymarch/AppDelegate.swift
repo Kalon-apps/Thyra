@@ -129,7 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return previous
         }),
         dictionary,
-        KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost),
+        KeePassXCExtension(host: extensionHost),
+    ] + vaultExtensions + [
         SpotifyExtension(host: extensionHost, settings: { [unowned self] in config.extensions["ai"] },
                          dismiss: { [unowned self] in panel.dismiss() }),
         pdf, FilesExtension(host: extensionHost) { [unowned self] in pdf.open($0) },
@@ -140,6 +141,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SemanticExtension(host: extensionHost), AskExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
         SteamExtension(host: extensionHost), uninstaller,
     ]
+
+    private var vaultExtensions: [LauncherExtension] {
+        #if RAYMARCH_VAULT
+        return [PasswordsExtension(host: extensionHost)]
+        #else
+        return []
+        #endif
+    }
+
     /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
     var uninstallOn: Bool { activeExtensions.contains { $0 === uninstaller } }
     /// Kept by name for the Uninstall action of an app's row, and for --uninstall.
