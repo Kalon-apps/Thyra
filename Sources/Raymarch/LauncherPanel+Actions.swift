@@ -103,6 +103,13 @@ extension LauncherPanel {
         }
     }
 
+    /// The menu's search text changed: only the menu moves, unless a compact panel is now too short for it.
+    func relayoutMenu() {
+        layoutMenu(height: frame.height)
+        if !config.search.expanded, !actionsMenuView.isHidden,
+           actionsMenuView.frame.minY < headerHeight + config.appearance.padding / 2 { refresh() }
+    }
+
     func layoutMenu(height: CGFloat) {
         if overlay == .none {
             if !actionsMenuView.isHidden { actionsMenuView.isHidden = true }

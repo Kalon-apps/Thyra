@@ -98,4 +98,42 @@ import Testing
         panel.moveMenuSelection(-1)
         #expect(panel.menuSelected == 0)
     }
+
+    @Test func compactPanelGrowsToFitTheActionsMenu() {
+        _ = NSApplication.shared
+        var config = Config.standard
+        config.search.expanded = false
+        config.appearance.actionsSearch = true
+        let panel = LauncherPanel(config: config)
+        panel.prewarm(PanelMode(name: "test", placeholder: "") { _ in
+            var item = PanelItem(title: "Only") {}
+            item.setAlias = {}
+            item.bury = { "" }
+            item.forceKill = {}
+            item.uninstall = {}
+            return PanelResults([item])
+        })
+        let compact = panel.frame.height
+        func menuFits() -> Bool {
+            let menu = panel.actionsMenuView.frame
+            return !panel.actionsMenuView.isHidden && menu.minY >= panel.headerHeight && menu.maxY <= panel.frame.height
+        }
+        panel.openActions()
+        #expect(panel.shownEntries.count > 2)
+        #expect(panel.frame.height > compact)
+        #expect(menuFits())
+        let open = panel.frame.height
+        // A refresh while the menu is filtered fits the panel to the short list; clearing the filter needs the room again.
+        panel.menuQuery = "alias"
+        panel.relayoutMenu()
+        panel.refresh()
+        #expect(panel.frame.height < open)
+        panel.menuQuery = ""
+        panel.relayoutMenu()
+        #expect(menuFits())
+        #expect(panel.frame.height == open)
+        panel.overlay = .none
+        panel.refresh()
+        #expect(panel.frame.height == compact)
+    }
 }

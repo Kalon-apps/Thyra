@@ -41,7 +41,7 @@ extension LauncherPanel {
                 menuField.stringValue = ""
                 menuQuery = ""
                 menuSelected = 0
-                layoutMenu(height: frame.height)
+                relayoutMenu()
             }
             else if k.close.contains(combo) { overlay = .none; refresh() }
             // Other keys are typing for the menu's search field.
@@ -304,7 +304,7 @@ extension LauncherPanel {
         guard obj.object as? NSTextField === menuField else { return requery() }
         menuQuery = menuField.currentEditor()?.string ?? menuField.stringValue
         menuSelected = 0
-        layoutMenu(height: frame.height)
+        relayoutMenu()
     }
 
     /// Re-runs the search for the current text, e.g. after typing or a rescan.
