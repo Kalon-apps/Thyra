@@ -219,7 +219,8 @@ tests are unavailable. KeePassXC still works.
 
 If you have access to Vault, run `git submodule update --init -- Vault` before
 building or testing. Subsequent setup and install runs keep it at the pinned
-commit. Release builds published with `make release` require Vault.
+commit, and `make setup` in a linked worktree also checks it out. Release builds
+published with `make release` require Vault.
 
 | Command | Use |
 | --- | --- |

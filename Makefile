@@ -7,14 +7,19 @@ TESTFLAGS := -Xswiftc -F -Xswiftc $(FW) -Xlinker -F -Xlinker $(FW) -Xlinker -rpa
 # SwiftPM can reuse a manifest evaluated before Vault was initialized or removed.
 MANIFEST_FLAGS := --manifest-cache none
 SUBMODULES := Vendor/Lua
-ifneq ($(wildcard Vault/.git)$(RAYMARCH_REQUIRE_VAULT),)
+# A linked worktree gets Vault when the main checkout has it, so its tests are not skipped there.
+HAS_VAULT := $(shell [ -e Vault/.git ] || [ -e "$$(git rev-parse --git-common-dir 2>/dev/null)/../Vault/.git" ] && echo 1)
+ifneq ($(HAS_VAULT)$(RAYMARCH_REQUIRE_VAULT),)
 SUBMODULES += Vault
+endif
+ifneq ($(wildcard extensions/transcribe/.git),)
+SUBMODULES += extensions/transcribe
 endif
 
 .PHONY: build setup run test bench check app install watch uninstall release
 build:
 	swift build $(MANIFEST_FLAGS) -c release
-setup:      # initialize Lua and refresh Vault if already checked out
+setup:      # initialize Lua, and Vault if this or the main checkout has it
 	git submodule update --init -- $(SUBMODULES)
 run:
 	swift run $(MANIFEST_FLAGS) -c release raymarch

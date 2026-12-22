@@ -27,8 +27,8 @@ if [ -z "${INSTALL_LOCK_HELD:-}" ] && COMMON=$(git rev-parse --git-common-dir 2>
 fi
 
 MAIN=${INTEGRATION_BRANCH:-main}
-# Keep Vault enabled when a worktree with the submodule installs from a fresh main checkout.
-if [ -e Vault/.git ]; then export RAYMARCH_REQUIRE_VAULT=1; fi
+# With Vault in this or the main checkout, never test or install a build without it.
+if [ -e Vault/.git ] || [ -e "$(git rev-parse --git-common-dir 2>/dev/null)/../Vault/.git" ]; then export RAYMARCH_REQUIRE_VAULT=1; fi
 BRANCH=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
 if [ -z "${INSTALL_BRANCH:-}" ] && [ "$BRANCH" != "$MAIN" ] && git rev-parse -q --verify "refs/heads/$MAIN" >/dev/null 2>&1; then
   [ -n "$BRANCH" ] || die "HEAD is not on a branch; check out a branch, or set INSTALL_BRANCH=1 to install this tree as it is"
@@ -38,6 +38,7 @@ if [ -z "${INSTALL_BRANCH:-}" ] && [ "$BRANCH" != "$MAIN" ] && git rev-parse -q 
   git merge --no-edit "$MAIN" >&2 || die "$MAIN does not merge into $BRANCH. Resolve the conflicts here, commit, and run make install again. Nothing was installed"
   if [ "$(git rev-parse HEAD)" != "$before" ]; then
     echo "install: merged $MAIN into $BRANCH; running the tests" >&2
+    [ -z "${RAYMARCH_REQUIRE_VAULT:-}" ] || [ -f Vault/Package.swift ] || make setup >&2 || die "could not check out the committed submodules"
     make test >&2 || die "the tests fail with $MAIN merged in. Fix them, commit, and run make install again. Nothing was installed"
   fi
   # The checkout that has main, if there is one: main moves forward there, and the build is made there.
