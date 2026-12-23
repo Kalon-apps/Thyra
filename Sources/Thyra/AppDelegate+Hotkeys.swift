@@ -149,7 +149,7 @@ extension AppDelegate {
             let indexed: [String: String] = found == previous ? [:] : Swift.Dictionary(
                 found.map { ($0.path, RunningApps.resolve($0.path)) }, uniquingKeysWith: { first, _ in first })
             let shortcuts = ShortcutImport.suggestions(ShortcutImport.load(paths: imports), manual: manual, apps: found) {
-                Bundle(path: $0)?.bundleIdentifier
+                ShortcutImport.bundleIdentifier(at: $0)
             }
             await MainActor.run {
                 if shortcuts != self.appShortcuts {

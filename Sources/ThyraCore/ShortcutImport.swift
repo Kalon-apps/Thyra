@@ -43,6 +43,72 @@ public struct SuggestedShortcut: Equatable, Sendable {
 }
 
 public enum ShortcutImport {
+    /// Reads CFBundleIdentifier from an app bundle's Info.plist without creating an NSBundle,
+    /// which CoreFoundation caches along with the full parsed Info.plist for the life of the process.
+    public static func bundleIdentifier(at appPath: String) -> String? {
+        let plistPath = appPath + "/Contents/Info.plist"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: plistPath)) else { return nil }
+        if data.count > 40, data[0] == 0x3C, let id = xmlTopLevelString(forKey: "CFBundleIdentifier", in: data) {
+            return id
+        }
+        return autoreleasepool {
+            guard let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+                return nil
+            }
+            return dict["CFBundleIdentifier"] as? String
+        }
+    }
+
+    /// Scans an XML plist for a top-level `<key>name</key><string>value</string>` without building
+    /// an NSDictionary for the whole file. Returns nil on entities, unexpected structure, or missing key
+    /// so the caller falls back to PropertyListSerialization.
+    private static func xmlTopLevelString(forKey key: String, in data: Data) -> String? {
+        let openDict = Array("<dict>".utf8)
+        let closeDict = Array("</dict>".utf8)
+        let targetKey = Array("<key>\(key)</key>".utf8)
+        let openString = Array("<string>".utf8)
+        let closeString = Array("</string>".utf8)
+        return data.withUnsafeBytes { raw -> String? in
+            let n = raw.count
+            let base = raw.bindMemory(to: UInt8.self).baseAddress!
+            @inline(__always)
+            func matches(_ pat: [UInt8], at idx: Int) -> Bool {
+                guard idx + pat.count <= n else { return false }
+                return memcmp(base + idx, pat, pat.count) == 0
+            }
+            var depth = 0
+            var i = 0
+            while i < n {
+                if base[i] != 0x3C { i += 1; continue } // '<'
+                if matches(openDict, at: i) {
+                    depth += 1
+                    i += openDict.count
+                    continue
+                }
+                if matches(closeDict, at: i) {
+                    depth -= 1
+                    i += closeDict.count
+                    continue
+                }
+                if depth == 1, matches(targetKey, at: i) {
+                    var j = i + targetKey.count
+                    while j < n, base[j] == 0x20 || base[j] == 0x09 || base[j] == 0x0A || base[j] == 0x0D { j += 1 }
+                    guard matches(openString, at: j) else { return nil }
+                    let valStart = j + openString.count
+                    var k = valStart
+                    while k < n, base[k] != 0x3C {
+                        if base[k] == 0x26 { return nil } // '&' XML entity: use full parser
+                        k += 1
+                    }
+                    guard matches(closeString, at: k) else { return nil }
+                    return String(decoding: UnsafeBufferPointer(start: base + valStart, count: k - valStart), as: UTF8.self)
+                }
+                i += 1
+            }
+            return nil
+        }
+    }
+
     /// Reads every existing file, choosing the parser from its name (aerospace or skhd).
     public static func load(paths: [String]) -> [ImportedShortcut] {
         paths.flatMap { p -> [ImportedShortcut] in
