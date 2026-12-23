@@ -139,9 +139,9 @@ public struct SymbolCatalog: Sendable {
     /// Every assigned, printable scalar that has a name, kept as flat bytes:
     /// header (24 B) + starts (N×Int32) + nameEnds (N×Int32) + scalars (N×UInt32) + haystack ("<name> <hex>\n").
     /// Cached on disk and mapped read-only so the table takes no dirty memory even while in use.
-    private struct NamedTable: Sendable {
+    struct NamedTable: Sendable {
         private static let magic: UInt64 = 0x5448_5952_554E_4931 // "THYRUNI1"
-        private static let headerSize = 24
+        static let headerSize = 24
 
         let data: Data
         let count: Int
@@ -163,13 +163,37 @@ public struct SymbolCatalog: Sendable {
             }
             guard header.0 == Self.magic, header.3 == curatedHash else { return nil }
             let n = Int(header.1), h = Int(header.2)
-            let expected = Self.headerSize + n * 12 + h
-            guard n >= 0, h >= 0, data.count == expected else { return nil }
+            guard n >= 0, h >= 0, !(n > 0 && h == 0) else { return nil }
+            let (tableBytes, overflow1) = n.multipliedReportingOverflow(by: 12)
+            let (headerAndTable, overflow2) = Self.headerSize.addingReportingOverflow(tableBytes)
+            let (expected, overflow3) = headerAndTable.addingReportingOverflow(h)
+            guard !overflow1, !overflow2, !overflow3, data.count == expected else { return nil }
+
+            let startsOff = Self.headerSize
+            let nameEndsOff = Self.headerSize + n * 4
+            let scalarsOff = Self.headerSize + n * 8
+            let valid = data.withUnsafeBytes { raw -> Bool in
+                var prevEnd = 0
+                var prevScalar: UInt32 = 0
+                for i in 0..<n {
+                    let s = Int(Int32(littleEndian: raw.loadUnaligned(fromByteOffset: startsOff + i * 4, as: Int32.self)))
+                    let e = Int(Int32(littleEndian: raw.loadUnaligned(fromByteOffset: nameEndsOff + i * 4, as: Int32.self)))
+                    let sc = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: scalarsOff + i * 4, as: UInt32.self))
+                    if s < prevEnd || e < s || e > h { return false }
+                    if Unicode.Scalar(sc) == nil { return false }
+                    if i > 0 && sc <= prevScalar { return false }
+                    prevEnd = e
+                    prevScalar = sc
+                }
+                return true
+            }
+            guard valid else { return nil }
+
             self.data = data
             self.count = n
-            self.startsOffset = Self.headerSize
-            self.nameEndsOffset = Self.headerSize + n * 4
-            self.scalarsOffset = Self.headerSize + n * 8
+            self.startsOffset = startsOff
+            self.nameEndsOffset = nameEndsOff
+            self.scalarsOffset = scalarsOff
             self.haystackOffset = Self.headerSize + n * 12
             self.haystackCount = h
         }
@@ -233,13 +257,27 @@ public struct SymbolCatalog: Sendable {
             }
         }
 
-        private static func curatedHash() -> UInt64 {
+        static func curatedHash() -> UInt64 {
             var h: UInt64 = 14_695_981_039_346_656_037
             for b in SymbolData.common.utf8 { h = (h ^ UInt64(b)) &* 1_099_511_628_211 }
             return h
         }
 
-        private static func cacheURL() -> URL {
+        /// Extracts the single-scalar curated code points directly from SymbolData.common
+        /// without materializing the static IndexedEntry array.
+        static func curatedScalars() -> Set<UInt32> {
+            var out = Set<UInt32>()
+            out.reserveCapacity(768)
+            for line in SymbolData.common.split(separator: "\n") {
+                let codes = line.prefix { $0 != "\t" }
+                if !codes.contains(" "), let value = UInt32(codes, radix: 16) {
+                    out.insert(value)
+                }
+            }
+            return out
+        }
+
+        static func cacheURL() -> URL {
             let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("thyra", isDirectory: true)
             let os = ProcessInfo.processInfo.operatingSystemVersionString
@@ -247,14 +285,46 @@ public struct SymbolCatalog: Sendable {
             return base.appendingPathComponent("unicode-named-v1-\(String(os)).bin")
         }
 
-        static func loadOrBuild(common: [IndexedEntry]) -> NamedTable {
+        /// Fast startup check: reads only the 24-byte header and file size without mapping the table.
+        static func hasValidHeader(at url: URL, curatedHash: UInt64) -> Bool {
+            let fd = open(url.path, O_RDONLY)
+            guard fd >= 0 else { return false }
+            defer { close(fd) }
+            var st = stat()
+            guard fstat(fd, &st) == 0, st.st_size >= Self.headerSize else { return false }
+            var buf = [UInt8](repeating: 0, count: Self.headerSize)
+            guard read(fd, &buf, Self.headerSize) == Self.headerSize else { return false }
+            return buf.withUnsafeBytes { raw in
+                let m = UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: UInt64.self))
+                let n = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
+                let h = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 12, as: UInt32.self)))
+                let ch = UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: 16, as: UInt64.self))
+                guard m == Self.magic, ch == curatedHash, !(n > 0 && h == 0) else { return false }
+                let (tb, o1) = n.multipliedReportingOverflow(by: 12)
+                let (ht, o2) = Self.headerSize.addingReportingOverflow(tb)
+                let (expected, o3) = ht.addingReportingOverflow(h)
+                return !o1 && !o2 && !o3 && Int64(expected) == st.st_size
+            }
+        }
+
+        /// Builds and writes the cache file if missing or header-mismatched, without retaining any table in memory.
+        static func ensureCache(at url: URL = cacheURL()) {
             let hash = curatedHash()
-            let url = cacheURL()
+            guard !hasValidHeader(at: url, curatedHash: hash) else { return }
+            autoreleasepool {
+                let built = buildData(curated: curatedScalars(), curatedHash: hash)
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? built.write(to: url, options: .atomic)
+            }
+        }
+
+        static func loadOrBuild(at url: URL = cacheURL()) -> NamedTable {
+            let hash = curatedHash()
             if let mapped = try? Data(contentsOf: url, options: .mappedIfSafe),
                let table = NamedTable(mapped: mapped, curatedHash: hash) {
                 return table
             }
-            let built = buildData(common: common, curatedHash: hash)
+            let built = buildData(curated: curatedScalars(), curatedHash: hash)
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try built.write(to: url, options: .atomic)
@@ -266,8 +336,7 @@ public struct SymbolCatalog: Sendable {
             return NamedTable(mapped: built, curatedHash: hash)!
         }
 
-        static func buildData(common: [IndexedEntry], curatedHash: UInt64) -> Data {
-            let curated = Set(common.compactMap { $0.entry.glyph.unicodeScalars.count == 1 ? $0.entry.glyph.unicodeScalars.first!.value : nil })
+        static func buildData(curated: Set<UInt32>, curatedHash: UInt64) -> Data {
             var haystack: [UInt8] = []
             haystack.reserveCapacity(6_000_000)
             var starts: [Int32] = []
@@ -345,10 +414,20 @@ public struct SymbolCatalog: Sendable {
         }
     }
 
+    /// True if the on-disk Unicode named-character cache file exists and its header matches this build/OS.
+    public static var hasValidNamedCache: Bool {
+        NamedTable.hasValidHeader(at: NamedTable.cacheURL(), curatedHash: NamedTable.curatedHash())
+    }
+
+    /// Ensures the on-disk Unicode named-character cache exists without keeping any catalog in memory.
+    public static func ensureNamedCache() {
+        NamedTable.ensureCache()
+    }
+
     private static let emoji = SymbolData.emoji.split(separator: "\n").map(IndexedEntry.init)
     private static let common = SymbolData.common.split(separator: "\n").map(IndexedEntry.init)
     /// Made once, when first used, and mapped read-only from disk.
-    private static let named: NamedTable = NamedTable.loadOrBuild(common: common)
+    private static let named: NamedTable = NamedTable.loadOrBuild()
 
     private let ordered: [IndexedEntry]
     /// The search text of every entry of ordered, each ended by a newline, for one fast scan per term.

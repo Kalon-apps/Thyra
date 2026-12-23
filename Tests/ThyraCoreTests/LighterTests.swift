@@ -85,4 +85,82 @@ import Testing
         // Non-existent path returns nil.
         #expect(ShortcutImport.bundleIdentifier(at: tmp.appendingPathComponent("Missing.app").path) == nil)
     }
+
+    @Test func namedTableRejectsDamagedFilesAndRecovers() throws {
+        let hash = SymbolCatalog.NamedTable.curatedHash()
+
+        func makeTable(starts: [Int32], nameEnds: [Int32], scalars: [UInt32], haystack: String, magic: UInt64 = 0x5448_5952_554E_4931, curatedHash: UInt64 = hash) -> Data {
+            let n = starts.count
+            let hay = Array(haystack.utf8)
+            var out = Data(count: SymbolCatalog.NamedTable.headerSize + n * 12 + hay.count)
+            out.withUnsafeMutableBytes { raw in
+                let base = raw.baseAddress!
+                var m = magic.littleEndian; memcpy(base, &m, 8)
+                var c = UInt32(n).littleEndian; memcpy(base + 8, &c, 4)
+                var hl = UInt32(hay.count).littleEndian; memcpy(base + 12, &hl, 4)
+                var ch = curatedHash.littleEndian; memcpy(base + 16, &ch, 8)
+                _ = starts.withUnsafeBytes { memcpy(base + 24, $0.baseAddress!, n * 4) }
+                _ = nameEnds.withUnsafeBytes { memcpy(base + 24 + n * 4, $0.baseAddress!, n * 4) }
+                _ = scalars.withUnsafeBytes { memcpy(base + 24 + n * 8, $0.baseAddress!, n * 4) }
+                _ = hay.withUnsafeBytes { memcpy(base + 24 + n * 12, $0.baseAddress!, hay.count) }
+            }
+            return out
+        }
+
+        // Valid tiny table works.
+        let valid = makeTable(starts: [0, 7], nameEnds: [3, 10], scalars: [0x0041, 0x0042], haystack: "aaa 41\nbbb 42\n")
+        let loaded = SymbolCatalog.NamedTable(mapped: valid, curatedHash: hash)
+        #expect(loaded?.count == 2)
+        #expect(loaded?.entry(0).name == "aaa")
+        #expect(loaded?.index(of: 0x0042) == 1)
+
+        // Truncated file.
+        #expect(SymbolCatalog.NamedTable(mapped: Data([1, 2, 3]), curatedHash: hash) == nil)
+        #expect(SymbolCatalog.NamedTable(mapped: valid.dropLast(1), curatedHash: hash) == nil)
+
+        // Bad magic & wrong curatedHash.
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [0], nameEnds: [3], scalars: [0x41], haystack: "aaa 41\n", magic: 0x1234), curatedHash: hash) == nil)
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [0], nameEnds: [3], scalars: [0x41], haystack: "aaa 41\n", curatedHash: hash ^ 1), curatedHash: hash) == nil)
+
+        // Negative or out-of-bounds start/nameEnd, or start > nameEnd.
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [-1], nameEnds: [3], scalars: [0x41], haystack: "aaa 41\n"), curatedHash: hash) == nil)
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [0], nameEnds: [99], scalars: [0x41], haystack: "aaa 41\n"), curatedHash: hash) == nil)
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [4], nameEnds: [2], scalars: [0x41], haystack: "aaa 41\n"), curatedHash: hash) == nil)
+
+        // Non-monotonic / overlapping starts (starts[1] < nameEnds[0]).
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [0, 2], nameEnds: [3, 6], scalars: [0x41, 0x42], haystack: "aaa 41\nbbb 42\n"), curatedHash: hash) == nil)
+
+        // Unsorted or duplicate scalars (breaks binary search).
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [0, 7], nameEnds: [3, 10], scalars: [0x42, 0x41], haystack: "aaa 41\nbbb 42\n"), curatedHash: hash) == nil)
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [0, 7], nameEnds: [3, 10], scalars: [0x41, 0x41], haystack: "aaa 41\nbbb 42\n"), curatedHash: hash) == nil)
+
+        // Invalid surrogate scalar (0xD800) would crash Unicode.Scalar(value)!.
+        #expect(SymbolCatalog.NamedTable(mapped: makeTable(starts: [0], nameEnds: [3], scalars: [0xD800], haystack: "bad 00\n"), curatedHash: hash) == nil)
+
+        // ensureCache creates when missing and is a no-op when valid; loadOrBuild recovers from a damaged file.
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("thyra-uni-cache-\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        #expect(!SymbolCatalog.NamedTable.hasValidHeader(at: tmp, curatedHash: hash))
+        SymbolCatalog.NamedTable.ensureCache(at: tmp)
+        #expect(SymbolCatalog.NamedTable.hasValidHeader(at: tmp, curatedHash: hash))
+        let mtime1 = try FileManager.default.attributesOfItem(atPath: tmp.path)[.modificationDate] as? Date
+        SymbolCatalog.NamedTable.ensureCache(at: tmp)
+        let mtime2 = try FileManager.default.attributesOfItem(atPath: tmp.path)[.modificationDate] as? Date
+        #expect(mtime1 == mtime2)
+
+        // Corrupt an entry inside the file while keeping the header valid: loadOrBuild must reject and rebuild.
+        var damaged = try Data(contentsOf: tmp)
+        var badScalar = UInt32(0xD800).littleEndian
+        damaged.withUnsafeMutableBytes { raw in
+            let n = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
+            memcpy(raw.baseAddress! + 24 + n * 8, &badScalar, 4)
+        }
+        try damaged.write(to: tmp)
+        #expect(SymbolCatalog.NamedTable.hasValidHeader(at: tmp, curatedHash: hash))
+        #expect(SymbolCatalog.NamedTable(mapped: damaged, curatedHash: hash) == nil)
+        let recovered = SymbolCatalog.NamedTable.loadOrBuild(at: tmp)
+        #expect(recovered.count > 100_000)
+        let onDisk = try Data(contentsOf: tmp)
+        #expect(SymbolCatalog.NamedTable(mapped: onDisk, curatedHash: hash)?.count == recovered.count)
+    }
 }

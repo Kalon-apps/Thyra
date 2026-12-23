@@ -8,6 +8,7 @@ final class SymbolsExtension: LauncherExtension {
     private let host: ExtensionHost
     private var settings: SymbolPickerSettings?
     private var catalogs: [SymbolKind: SymbolCatalog] = [:]
+    private var ensuredNamedCache = false
 
     init(host: ExtensionHost) { self.host = host }
 
@@ -15,10 +16,12 @@ final class SymbolsExtension: LauncherExtension {
         let next = try SymbolPickerSettings(settings)
         if self.settings?.skinTone != next.skinTone { catalogs[.emoji] = nil }
         self.settings = next
-    }
-
-    func panelDidClose() {
-        catalogs.removeValue(forKey: .unicode)
+        if !ensuredNamedCache {
+            ensuredNamedCache = true
+            if !SymbolCatalog.hasValidNamedCache {
+                Task.detached(priority: .utility) { SymbolCatalog.ensureNamedCache() }
+            }
+        }
     }
 
     var commands: [Command] {
