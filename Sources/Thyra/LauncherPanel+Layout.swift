@@ -89,9 +89,13 @@ extension LauncherPanel {
         field.removeFromSuperview()
         field.isBordered = false
         field.drawsBackground = false
+        field.backgroundColor = .clear
         field.focusRingType = .none
+        field.allowsEditingTextAttributes = false
         field.isAutomaticTextCompletionEnabled = false
         field.contentType = nil
+        field.wantsLayer = true
+        field.layer?.contentsFormat = .RGBA8Uint
         if #available(macOS 15.2, *) { field.allowsWritingTools = false }
         let searchFont = NSFont(descriptor: font.fontDescriptor, size: (a.fontSize * 1.15).rounded()) ?? font
         field.font = searchFont
@@ -99,12 +103,16 @@ extension LauncherPanel {
         placeholder.font = searchFont
         placeholder.textColor = NSColor(a.dimmed)
         placeholder.lineBreakMode = .byTruncatingTail
+        placeholder.wantsLayer = true
+        placeholder.layer?.contentsFormat = .RGBA8Uint
         root.addSubview(placeholder)
         scopeLabel.removeFromSuperview()
         scopeLabel.font = smallFont(0.8)
         scopeLabel.textColor = NSColor(a.dimmed)
         scopeLabel.lineBreakMode = .byTruncatingTail
         scopeLabel.stringValue = ""
+        scopeLabel.wantsLayer = true
+        scopeLabel.layer?.contentsFormat = .RGBA8Uint
         root.addSubview(scopeLabel)
         field.textColor = NSColor(a.foreground)
         field.cell?.usesSingleLineMode = true
@@ -220,14 +228,20 @@ extension LauncherPanel {
         status.font = smallFont(0.8)
         status.textColor = NSColor(a.dimmed)
         status.lineBreakMode = .byTruncatingTail
+        status.wantsLayer = true
+        status.layer?.contentsFormat = .RGBA8Uint
         actionsLabel.font = smallFont(0.8)
         actionsLabel.textColor = NSColor(a.foreground)
+        actionsLabel.wantsLayer = true
+        actionsLabel.layer?.contentsFormat = .RGBA8Uint
         actionsKeys.font = smallFont(0.7)
         actionsKeys.textColor = NSColor(a.foreground)
         actionsKeys.borderColor = NSColor(a.dimmed)
         actionsKeys.keys = config.keybinds.actions.first?.symbols ?? []
         backLabel.font = smallFont(0.8)
         backLabel.textColor = NSColor(a.dimmed)
+        backLabel.wantsLayer = true
+        backLabel.layer?.contentsFormat = .RGBA8Uint
         backKeys.font = smallFont(0.7)
         backKeys.textColor = NSColor(a.dimmed)
         backKeys.borderColor = NSColor(a.dimmed)

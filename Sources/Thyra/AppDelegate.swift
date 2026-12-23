@@ -206,14 +206,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return config.prefixes.all.map { ($0, scopes[$0] ?? "") }.sorted { $0.1 < $1.1 }
             },
             catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) },
-            appearance: { [unowned self] in config.appearance })
+            appearance: { [unowned self] in config.appearance },
+            catalogGeneration: { [unowned self] in catalogGeneration })
     }()
     var activeExtensions: [LauncherExtension] = [] {
         didSet { cachedCommands = nil }
     }
 
     var cachedCommands: [Command]?
-    var catalogStore: Catalog?
+    var catalogStore: Catalog? {
+        didSet { if catalogStore == nil { catalogGeneration += 1 } }
+    }
+    var catalogGeneration = 0
     /// The hits of the root search under way, and the ones an extension added to it through
     /// ExtensionHost.catalogRows; neither gets a second row.
     var rootFound: [Int] = []

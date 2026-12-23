@@ -17,6 +17,7 @@ final class SemanticExtension: LauncherExtension {
     private var loaded = false
     /// The catalog keys, names and script descriptions the index was made for.
     private var synced: (keys: [String], names: [String], descriptions: [String: String]) = ([], [], [:])
+    private var syncedGeneration = -2
     private var syncing: Task<Void, Never>?
     /// Apps and commands apart: Embeddings.rank judges each group alone.
     private var groups: [[(key: String, vector: [Float])]] = []
@@ -54,6 +55,9 @@ final class SemanticExtension: LauncherExtension {
         asking?.task.cancel()
         asking = nil
         synced = ([], [], [:])
+        syncedGeneration = -2
+        store = EmbeddingStore()
+        loaded = false
         groups = []
         answers = [:]
         last = []
@@ -63,10 +67,20 @@ final class SemanticExtension: LauncherExtension {
     func everything() -> [PanelItem] { [.hint("Type what an app does, such as video editor")] }
 
     func trail(for query: String) -> [PanelItem] {
+        guard limit > 0, !host.warming() else { return [] }
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard limit > 0, text.count >= minChars, !host.warming() else { return [] }
-        let catalog = host.catalog()
-        if catalog != synced, syncing == nil, Date() >= retryAt { sync(catalog.keys, catalog.names, catalog.descriptions) }
+        guard text.count >= minChars else { return [] }
+        if syncing == nil, Date() >= retryAt {
+            let gen = host.catalogGeneration()
+            if gen < 0 || gen != syncedGeneration {
+                let catalog = host.catalog()
+                if catalog != synced {
+                    sync(catalog.keys, catalog.names, catalog.descriptions, generation: gen)
+                } else {
+                    syncedGeneration = gen
+                }
+            }
+        }
         guard !groups.isEmpty else { return [] }
         if let ranked = answers[text] { last = ranked } else { ask(text) }
         return host.catalogRows(last, limit)
@@ -75,7 +89,7 @@ final class SemanticExtension: LauncherExtension {
     // MARK: Index
 
     /// Embeds the apps and commands that have no vector yet, then makes the index.
-    private func sync(_ keys: [String], _ names: [String], _ descriptions: [String: String]) {
+    private func sync(_ keys: [String], _ names: [String], _ descriptions: [String: String], generation: Int) {
         let model = model
         syncing = Task { [weak self] in
             let kept = await Task.detached(priority: .utility) { try? EmbeddingStore.load(from: EmbeddingStore.storeURL) }.value
@@ -123,7 +137,13 @@ final class SemanticExtension: LauncherExtension {
             groups = [apps, commands]
             answers = [:]
             // After a failure `synced` stays as it was, so the next search past retryAt tries again.
-            if !failed { synced = (keys, names, descriptions) }
+            if !failed {
+                synced = (keys, names, descriptions)
+                syncedGeneration = generation
+                // Drop duplicate vector storage now that `groups` holds the active vectors.
+                store.vectors.removeAll(keepingCapacity: false)
+                loaded = false
+            }
             syncing = nil
             host.refresh("apps")
         }

@@ -123,4 +123,6 @@ struct ExtensionHost {
     let catalogRows: (_ keys: [String], _ limit: Int) -> [PanelItem]
     /// The launcher's look under [appearance], for an extension that draws outside the launcher.
     let appearance: () -> Config.Appearance
+    /// Monotonic counter incremented whenever the catalog's apps/commands/descriptions change.
+    var catalogGeneration: () -> Int = { -1 }
 }
