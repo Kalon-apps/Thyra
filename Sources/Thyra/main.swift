@@ -10,7 +10,7 @@ let args = CommandLine.arguments.dropFirst()
 UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
 
 if args.contains("--help") {
-    print("usage: thyra [--check | --show | --snapshot FILE | --bench]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit")
+    print("usage: thyra [--check | --show | --snapshot FILE | --bench | --clipboard-key-from SERVICE]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --clipboard-key-from SERVICE\n                take over the key of a copied clipboard history from another app's Keychain item, and exit\n\n\(Origin.credit) (\(Origin.link)).\n\(Origin.note).")
     exit(0)
 }
 
@@ -38,6 +38,16 @@ if args.contains("--check") {
         FileHandle.standardError.write("config error: \(error)\n".data(using: .utf8)!)
         exit(1)
     }
+}
+
+if let i = args.firstIndex(of: "--clipboard-key-from") {
+    guard i + 1 < CommandLine.arguments.count else {
+        FileHandle.standardError.write("--clipboard-key-from needs the name of a Keychain service\n".data(using: .utf8)!)
+        exit(1)
+    }
+    let problem = ClipboardMonitor.takeKey(from: CommandLine.arguments[i + 1])
+    print(problem ?? "The clipboard history's key is taken over.")
+    exit(problem == nil ? 0 : 1)
 }
 
 MainActor.assumeIsolated {

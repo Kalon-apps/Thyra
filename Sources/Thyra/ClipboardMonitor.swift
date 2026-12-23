@@ -33,8 +33,8 @@ final class ClipboardMonitor {
     /// True only after the keychain key was obtained and persisted history was loaded cleanly.
     /// While false, disk writes and image pruning are skipped so existing encrypted history stays intact.
     private var persistenceReady = false
-    private static let keychainService = "Thyra Clipboard"
-    private static let keychainAccount = "clipboard-history"
+    nonisolated private static let keychainService = "Thyra Clipboard"
+    nonisolated private static let keychainAccount = "clipboard-history"
 
     /// When the keychain last refused the key. Until `keyRetryAfter` passes, `key()` does not ask again,
     /// so thumbnails and pastes do not query a locked keychain each time. Opening clipboard:history asks at once.
@@ -53,6 +53,19 @@ final class ClipboardMonitor {
         }
         encryptionKey = loaded
         return loaded
+    }
+
+    /// Copies the key of another app's clipboard history, so a history copied from it stays readable.
+    /// macOS asks before it gives the key. Returns what went wrong. An existing key stays, since the
+    /// history here needs it.
+    nonisolated static func takeKey(from service: String) -> String? {
+        if Keychain.readData(service: keychainService, account: keychainAccount) != nil {
+            return "Thyra has a key already, so nothing was changed."
+        }
+        guard let key = Keychain.readData(service: service, account: keychainAccount), key.count == 32 else {
+            return "No key was found in the Keychain item \"\(service)\", or macOS did not give it."
+        }
+        return Keychain.saveData(key, service: keychainService, account: keychainAccount) ? nil : "The key could not be saved."
     }
 
     /// Reads an image file from disk, decrypting it if it was saved encrypted.

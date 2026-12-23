@@ -9,7 +9,7 @@ import ThyraCore
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Thyra would still load it.
 /// thyra:usage lists every command with how many times it was run, by the launcher or a hotkey, the
-/// most used first; Enter puts the command in the root search.
+/// most used first; Enter puts the command in the root search. thyra:about says what Thyra is based on.
 @MainActor
 final class ThyraExtension: LauncherExtension {
     static let id = "thyra"
@@ -59,9 +59,25 @@ final class ThyraExtension: LauncherExtension {
          Command(id: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") },
          Command(id: "extensions", keepsOpen: true) { [unowned self] in host.present(listMode(.extensions), "") }]
+        all.append(Command(id: "about", customTitle: "About Thyra", keepsOpen: true, defaultSymbol: "info.circle") { [unowned self] in host.present(aboutMode, "") })
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds)
             || ($0.id == "extensions" && !showExtensions) }
         return all
+    }
+
+    /// The version, and whose work Thyra is based on.
+    private var aboutMode: PanelMode {
+        PanelMode(name: "about", placeholder: "about Thyra", search: { _ in
+            let info = Bundle.main.infoDictionary ?? [:]
+            let version = info["CFBundleShortVersionString"] as? String ?? "development build"
+            let open = { _ = NSWorkspace.shared.open(URL(string: Origin.link)!) }
+            return PanelResults([
+                PanelItem(title: "Thyra \(version)", symbol: "thyra", keepsOpen: true) {},
+                PanelItem(title: Origin.credit, symbol: "link", kind: ItemKind(label: "Open", standalone: true), restoresFocus: false, action: open),
+                PanelItem(title: Origin.note, symbol: "info.circle", keepsOpen: true) {},
+                PanelItem(title: "MIT licence · © 2026 Sylvan Franklin, Swarnim114", symbol: "doc.text", keepsOpen: true) {},
+            ])
+        }, onClose: host.backToRoot)
     }
 
     /// Every command and how many times it was run, the most used first.
