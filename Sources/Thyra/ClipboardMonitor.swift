@@ -23,7 +23,11 @@ final class ClipboardMonitor {
     private var lastChange = NSPasteboard.general.changeCount
     /// Row-sized thumbnails by image file, kept so each row finds the same image again.
     private var thumbnails: [String: NSImage] = [:]
+    private var thumbnailOrder: [String] = []
     private var thumbnailsAsked: Set<String> = []
+    /// Pixel edge the current thumbnails were rasterized at; invalidated if a sharper screen connects.
+    private var thumbnailEdge = 0
+    private static let maxThumbnails = 64
     /// A thumbnail that was asked for is ready.
     var onThumbnail: () -> Void = {}
     /// Kept while its image is on the pasteboard.
@@ -248,11 +252,19 @@ final class ClipboardMonitor {
 
     /// A small version of an entry's image for its row. Making one reads the whole image (70 ms for a
     /// large one), so it is made off the main thread: nil until it is ready, then `onThumbnail` runs.
-    func thumbnail(_ image: ClipImage, points: CGFloat) -> NSImage? {
+    func thumbnail(_ image: ClipImage, points: CGFloat, scale: CGFloat? = nil) -> NSImage? {
+        let backing = scale ?? max(1, NSScreen.screens.map(\.backingScaleFactor).max() ?? 2)
+        let edge = max(1, Int(ceil(points * backing)))
+        if edge > thumbnailEdge {
+            thumbnails.removeAll(keepingCapacity: false)
+            thumbnailOrder.removeAll(keepingCapacity: false)
+            thumbnailsAsked.removeAll(keepingCapacity: false)
+            thumbnailEdge = edge
+        }
         if let hit = thumbnails[image.file] { return hit }
         // One that is being made, or could not be made, is not started again.
         guard thumbnailsAsked.insert(image.file).inserted else { return nil }
-        let url = imageURL(image), file = image.file, edge = Int(points * 4), encKey = key()
+        let url = imageURL(image), file = image.file, encKey = key()
         Task.detached(priority: .userInitiated) {
             let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                            kCGImageSourceThumbnailMaxPixelSize: edge] as CFDictionary
@@ -260,13 +272,33 @@ final class ClipboardMonitor {
                   let source = CGImageSourceCreateWithData(png as CFData, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return }
             await MainActor.run {
-                if self.thumbnails.count > 512 { self.thumbnails = [:]; self.thumbnailsAsked = [] }
+                guard edge >= self.thumbnailEdge else { return }
+                if self.thumbnails[file] == nil {
+                    self.thumbnailOrder.append(file)
+                }
                 self.thumbnails[file] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
                 self.thumbnailsAsked.remove(file)
+                self.trimThumbnails(keeping: Self.maxThumbnails)
                 self.onThumbnail()
             }
         }
         return nil
+    }
+
+    /// Drops the oldest cached thumbnails beyond `maxCount`, keeping the most recent visible ones warm.
+    func trimThumbnails(keeping maxCount: Int) {
+        let keep = max(0, maxCount)
+        guard thumbnails.count > keep else { return }
+        if keep == 0 {
+            thumbnails.removeAll(keepingCapacity: false)
+            thumbnailOrder.removeAll(keepingCapacity: false)
+            return
+        }
+        let drop = thumbnailOrder.count - keep
+        if drop > 0 {
+            for key in thumbnailOrder.prefix(drop) { thumbnails.removeValue(forKey: key) }
+            thumbnailOrder.removeFirst(drop)
+        }
     }
 
     private func save() {

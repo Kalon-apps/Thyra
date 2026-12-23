@@ -98,6 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async { [weak self] in self?.prewarm() }
             }
         }
+        panel.onIdleCleanup = { [weak self] in
+            guard let self else { return }
+            self.catalogStore?.rows.made.removeAll(keepingCapacity: false)
+            self.clipboard.monitor.trimThumbnails(keeping: 16)
+        }
         // Talking to the login item service can take a while; it need not hold up the first open.
         let launchAtLogin = config.launchAtLogin
         if !measuring { DispatchQueue.main.async { LoginItem.sync(enabled: launchAtLogin) } }

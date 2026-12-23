@@ -201,4 +201,47 @@ import Testing
             #expect(img.width == 48 && img.height == 48)
         }
     }
+
+    @Test func clipboardThumbnailsMatchScreenScaleAndStaySharpWhenSharperScreenConnects() async throws {
+        let fm = FileManager.default
+        let monitor = ClipboardMonitor()
+        let folder = monitor.imageFolder
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = "thyra-test-thumb-\(UUID().uuidString).png"
+        let fileURL = folder.appendingPathComponent(name)
+        defer { try? fm.removeItem(at: fileURL) }
+
+        let cg = try #require(IconCache.bitmap(px: 120, space: CGColorSpaceCreateDeviceRGB()) { ctx in
+            ctx.setFillColor(CGColor(red: 0.9, green: 0.3, blue: 0.2, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 120))
+        })
+        let dest = try #require(CGImageDestinationCreateWithURL(fileURL as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cg, nil)
+        #expect(CGImageDestinationFinalize(dest))
+        let clip = ClipImage(file: name, width: 120, height: 120, bytes: 1024)
+
+        func waitThumb(scale: CGFloat) async throws -> NSImage {
+            var ready = false
+            monitor.onThumbnail = { ready = true }
+            if let immediate = monitor.thumbnail(clip, points: 24, scale: scale) { return immediate }
+            for _ in 0..<100 where !ready { try await Task.sleep(for: .milliseconds(15)) }
+            return try #require(monitor.thumbnail(clip, points: 24, scale: scale))
+        }
+
+        // 1x screen -> 24px thumbnail.
+        let t1 = try await waitThumb(scale: 1)
+        #expect(Int(t1.size.width) == 24 && Int(t1.size.height) == 24)
+
+        // Plugging in a 2x Retina screen invalidates and produces a sharp 48px thumbnail.
+        let t2 = try await waitThumb(scale: 2)
+        #expect(Int(t2.size.width) == 48 && Int(t2.size.height) == 48)
+
+        // Plugging in a 3x screen invalidates and produces a sharp 72px thumbnail.
+        let t3 = try await waitThumb(scale: 3)
+        #expect(Int(t3.size.width) == 72 && Int(t3.size.height) == 72)
+
+        // Trimming drops cached thumbnails cleanly and reloads on next request.
+        monitor.trimThumbnails(keeping: 0)
+        #expect(monitor.thumbnail(clip, points: 24, scale: 3) == nil)
+    }
 }

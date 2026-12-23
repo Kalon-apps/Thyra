@@ -15,7 +15,7 @@ final class LinkIcons {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("thyra/favicons", isDirectory: true)
     }()
-    private let session: URLSession = {
+    private lazy var session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 10
         c.timeoutIntervalForResource = 20

@@ -20,10 +20,13 @@ public enum LuaPlugin {
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("plugins")
     }()
 
-    private static let sources = Dictionary(uniqueKeysWithValues: ids.map { id in
+    private static let idSet = Set(ids)
+
+    private static func source(for id: String) throws -> Data {
+        guard idSet.contains(id) else { throw ConfigError("Unknown Lua plugin \(id)") }
         let path = id.replacingOccurrences(of: ":", with: "/") + ".lua"
-        return (id, Result { try Data(contentsOf: directory.appendingPathComponent(path)) })
-    })
+        return try Data(contentsOf: directory.appendingPathComponent(path))
+    }
 
     public static func validate() throws {
         for id in ids { _ = try Module(id) }
@@ -48,8 +51,7 @@ public enum LuaPlugin {
         deinit { lua_close(vm) }
 
         init(_ id: String) throws {
-            guard let source = sources[id] else { throw ConfigError("Unknown Lua plugin \(id)") }
-            let data = try source.get()
+            let data = try LuaPlugin.source(for: id)
             guard let state = thyra_lua_new() else { throw ConfigError("Cannot create Lua state") }
             vm = state
             let status = data.withUnsafeBytes {

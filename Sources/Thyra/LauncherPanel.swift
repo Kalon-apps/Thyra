@@ -232,6 +232,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Told when the panel opens (true) and closes (false).
     var onVisibilityChange: (Bool) -> Void = { _ in }
+    /// Told when idle memory cleanup fires while the panel is closed.
+    var onIdleCleanup: () -> Void = {}
     /// The app that was in front when the panel opened; it gets keyboard focus back on close.
     var previousApp: NSRunningApplication?
 }
