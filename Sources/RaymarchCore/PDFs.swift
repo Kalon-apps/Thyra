@@ -15,6 +15,19 @@ public enum PDFs {
 
     public static func isPDF(_ path: String) -> Bool { (path as NSString).pathExtension.lowercased() == "pdf" }
 
+    /// Whether a change at this path can change the list: a PDF, or a moved folder that may hold some,
+    /// in a place that `list` looks at. `library` is ~/Library, a hidden folder with constant changes.
+    public static func affects(_ path: String, movedFolder: Bool, folders: [String], excluding skipped: Set<String>,
+                               library: String) -> Bool {
+        guard movedFolder || isPDF(path) else { return false }
+        return folders.contains { folder in
+            let root = folder.hasSuffix("/") ? folder : folder + "/"
+            guard path.hasPrefix(root) else { return false }
+            if path.hasPrefix(library + "/"), !root.hasPrefix(library + "/") { return false }
+            return !path.dropFirst(root.count).split(separator: "/").contains { $0.hasPrefix(".") || skipped.contains(String($0)) }
+        }
+    }
+
     /// Every PDF under the folders, changed most recently first. Hidden files and folders are skipped,
     /// and so is what is inside a package or a folder named in `excluding`. A PDF found under two folders is listed once.
     public static func list(in folders: [String], excluding skipped: Set<String> = []) -> [Doc] {

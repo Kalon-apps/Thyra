@@ -509,10 +509,12 @@ extension Config {
     # files, or ones picked in an open panel) to a device you choose; taildrop:receive moves waiting
     # files into download_dir; taildrop:clipboard sends the clipboard (copied files, or text or an image
     # as a new file) without looking at Finder. Reading the Finder selection asks for Automation permission once.
+    # While it is on, files and PDFs in the launcher have Send to Phone (cmd+d) in their actions (cmd+k).
     [extensions.taildrop]
     enabled = false
     cli = ""                      # empty = /opt/homebrew/bin/tailscale, /usr/local/bin or Tailscale.app
     download_dir = "~/Downloads"
+    phone = ""                    # device name for Send to Phone; empty = the only phone in the tailnet, or asks and saves it here
 
     # AirDrop: airdrop:clipboard sends the clipboard (copied files as they are, a link as a link, text or
     # an image as a new file); airdrop:send sends the files selected in Finder, or copied files, or ones

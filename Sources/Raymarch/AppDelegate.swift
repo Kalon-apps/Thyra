@@ -130,8 +130,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }),
         dictionary,
         KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost), SpotifyExtension(),
-        pdf, FilesExtension(host: extensionHost) { [unowned self] in pdf.open($0) },
-        RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
+        pdf, FilesExtension(host: extensionHost, actions: { [unowned self] in taildrop.actions(for: $0) }) { [unowned self] in pdf.open($0) },
+        RexExtension(host: extensionHost), taildrop,
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
         BluetoothExtension(host: extensionHost),
@@ -157,7 +157,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Kept by name for --dictionary and --synonyms.
     lazy var dictionary = DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible }
     /// Kept by name: the files extension opens PDFs through it.
-    private lazy var pdf = PDFExtension(host: extensionHost)
+    private lazy var pdf = PDFExtension(host: extensionHost) { [unowned self] in taildrop.actions(for: $0) }
+    /// Kept by name: file and PDF rows get its Send to Phone action.
+    private lazy var taildrop = TaildropExtension(host: extensionHost, status: { [unowned self] message, working in
+        // The result of a transfer that outlasts the launcher comes as a notification.
+        if !panel.isVisible, !working, !message.isEmpty {
+            Task { try? await ScriptCommands.notify("Send to Phone", output: message) }
+        }
+        panel.showStatus(message, sticky: working)
+        // Closes the actions menu, if the action was run from it.
+        panel.refresh()
+    }, savePhone: { [unowned self] name in
+        editConfig { $0 = ConfigWriter.set($0, table: "extensions." + TaildropExtension.id, key: "phone", literal: ConfigWriter.quote(name)) }
+    })
     lazy var processMonitor = ProcessMonitor(host: extensionHost) { [unowned self] in config.macosRefresh }
     lazy var scriptCommands = ScriptCommands(host: extensionHost, current: { [unowned self] id in
         config.disabledCommands.contains(ScriptCommand.commandID(id)) ? nil : (config.scripts[id] ?? luaScripts[id])

@@ -5,17 +5,29 @@ import RaymarchCore
 /// the clipboard, or ones picked in an open panel) to a device chosen from a list; taildrop:receive moves
 /// files waiting in the Taildrop inbox into the download folder and lists them. taildrop:clipboard sends
 /// what is on the clipboard, ignoring Finder: copied files as they are, text or an image as a new file.
+/// Files and PDFs in the launcher get a Send to Phone action (⌘D).
 @MainActor
 final class TaildropExtension: LauncherExtension {
     static let id = "taildrop"
     private let host: ExtensionHost
-    private var cli = "", downloads = ""
+    private var cli = "", downloads = "", phone = ""
+    private var active = false
+    /// Shows a message in the launcher's footer; one about work under way stays until the next.
+    private let status: (_ message: String, _ working: Bool) -> Void
+    /// Writes the chosen phone to the config; returns an error for the footer on failure.
+    private let savePhone: (String) -> String?
 
-    init(host: ExtensionHost) { self.host = host }
+    init(host: ExtensionHost, status: @escaping (String, Bool) -> Void, savePhone: @escaping (String) -> String?) {
+        self.host = host
+        self.status = status
+        self.savePhone = savePhone
+    }
 
     func apply(_ s: ExtensionSettings) throws {
         cli = try s.path("cli")
         downloads = try s.path("download_dir")
+        phone = try s.string("phone").trimmingCharacters(in: .whitespaces)
+        active = true
     }
 
     var commands: [Command] {
@@ -58,7 +70,10 @@ final class TaildropExtension: LauncherExtension {
         files = []
     }
 
-    func disable() { panelDidClose() }
+    func disable() {
+        active = false
+        panelDidClose()
+    }
 
     private func start(_ urls: [URL]) {
         if urls != files { Outgoing.release(files) }
@@ -140,6 +155,69 @@ final class TaildropExtension: LauncherExtension {
     private func pickFiles() {
         PanelPrompt(host: host).file("Choose a file to send with Taildrop", "To send more than one, select them in Finder first.",
                                      types: [], button: "Send") { [unowned self] in start([$0]) }
+    }
+
+    // MARK: Send to Phone
+
+    /// The ⌘K action of a file's row; none while the extension is off.
+    func actions(for path: String) -> [PanelAction] {
+        guard active else { return [] }
+        return [PanelAction(title: "Send to Phone", shortcut: try? KeyCombo(parsing: "cmd+d")) { [unowned self] in
+            sendToPhone(path)
+        }]
+    }
+
+    private var phones: [Taildrop.Target] = []
+    private var phoneFile = ""
+
+    /// Sends to the configured phone, else to the only one in the tailnet. With several, asks once.
+    private func sendToPhone(_ path: String) {
+        if !phone.isEmpty { send(path, toPhone: phone); return }
+        status("Finding your phone…", true)
+        Task {
+            async let listing = run((try? LuaPlugin.call(Self.qualified("send"), "listing", "", as: [String].self)) ?? [])
+            async let devices = run(["status", "--json"])
+            let (targets, state) = await (listing, devices)
+            guard targets.code == 0 else { status(Self.reason(targets), false); return }
+            guard state.code == 0 else { status(Self.reason(state), false); return }
+            let names = Taildrop.phones(fromStatus: state.stdout)
+            let found = Taildrop.targets(fromListing: targets.stdout).filter { names.contains($0.name) }
+            if found.count > 1 {
+                status("", false)
+                phones = found
+                phoneFile = path
+                host.show(phoneMode, "")
+            } else if let only = found.first {
+                send(path, toPhone: only.name)
+            } else {
+                status("No phone in your tailnet can receive files", false)
+            }
+        }
+    }
+
+    private var phoneMode: PanelMode {
+        PanelMode(name: "taildrop-phone", placeholder: "which phone is yours?", search: { [unowned self] q in
+            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? phones : Fuzzy.rank(q, phones, limit: .max, name: \.name)
+            return PanelResults(count: shown.count) { [unowned self] i in
+                let t = shown[i]
+                return PanelItem(title: t.name, symbol: "iphone",
+                                 kind: ItemKind(label: t.online ? t.address : t.note, standalone: true), keepsOpen: true) { [unowned self] in
+                    let problem = savePhone(t.name)
+                    if let problem { NSLog("raymarch: could not save the phone: \(problem)") }
+                    host.backToRoot()
+                    send(phoneFile, toPhone: t.name)
+                }
+            }
+        }, onClose: host.backToRoot)
+    }
+
+    private func send(_ path: String, toPhone name: String) {
+        let file = (path as NSString).lastPathComponent
+        status("Sending \(file) to \(name)…", true)
+        Task {
+            let out = await run(Taildrop.arguments(paths: [path], name: name))
+            status(out.code == 0 ? "Sent \(file) to \(name)" : "Couldn't send \(file): \(Self.reason(out))", false)
+        }
     }
 
     // MARK: Receiving

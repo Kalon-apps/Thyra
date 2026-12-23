@@ -29,10 +29,13 @@ final class FilesExtension: LauncherExtension {
     private let home = NSHomeDirectory()
     /// Opens a file some other way, e.g. a PDF in the pdf extension's app; false leaves it to the default app.
     private let opener: (String) -> Bool
+    /// The actions of a file's row in the ⌘K menu, e.g. Send to Phone.
+    private let actions: (String) -> [PanelAction]
 
-    init(host: ExtensionHost, opener: @escaping (String) -> Bool = { _ in false }) {
+    init(host: ExtensionHost, actions: @escaping (String) -> [PanelAction] = { _ in [] }, opener: @escaping (String) -> Bool = { _ in false }) {
         self.host = host
         self.opener = opener
+        self.actions = actions
     }
 
     func apply(_ s: ExtensionSettings) throws {
@@ -98,7 +101,9 @@ final class FilesExtension: LauncherExtension {
         PanelItem(title: hit.name, image: icon(hit.iconKey),
                   kind: ItemKind(label: hit.folder, standalone: true),
                   restoresFocus: false,
-                  copy: hit.isDirectory ? PanelItem.copyPath(hit.path) : nil) { [opener] in
+                  copy: hit.isDirectory ? PanelItem.copyPath(hit.path) : nil,
+                  // Taildrop takes files only.
+                  extraActions: hit.isDirectory ? [] : actions(hit.path)) { [opener] in
             if !opener(hit.path) { NSWorkspace.shared.open(URL(fileURLWithPath: hit.path)) }
         }
     }

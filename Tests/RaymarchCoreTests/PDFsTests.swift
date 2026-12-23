@@ -27,6 +27,17 @@ import Testing
         #expect(PDFs.isPDF("/a/b.Pdf") && !PDFs.isPDF("/a/pdf"))
     }
 
+    @Test func onlyChangesInListedPlacesAffectTheList() {
+        func affects(_ path: String, moved: Bool = false, folders: [String] = ["/u"]) -> Bool {
+            PDFs.affects(path, movedFolder: moved, folders: folders, excluding: ["node_modules"], library: "/u/Library")
+        }
+        #expect(affects("/u/a.pdf") && affects("/u/d/B.PDF") && affects("/u/books", moved: true))
+        #expect(!affects("/u/a.txt") && !affects("/user/a.pdf"))
+        #expect(!affects("/u/.cache/a.pdf") && !affects("/u/p/node_modules/a.pdf") && !affects("/u/Library/a.pdf"))
+        #expect(!affects("/u/Library/x", moved: true))
+        #expect(affects("/u/Library/Books/a.pdf", folders: ["/u/Library/Books"]))
+    }
+
     @Test func equalDatesUsePathOrderAcrossRoots() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

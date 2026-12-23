@@ -8,6 +8,7 @@
 | Clipboard | `clipboard:history`, `clipboard:typewrite` | Paste an earlier copy or type the clipboard as keystrokes. |
 | macOS | `macos:procs`, `macos:ports` | Find a process by CPU use or see which process owns a port. |
 | Spotify | `spotify:play_pause` | Toggle playback. |
+| Send to Phone | `[extensions.taildrop]` | Select a file or PDF and press `⌘D` to send it to your phone with Taildrop. |
 | Devices | `bluetooth:devices`, `wifi:join` | Connect a paired device or join a network. |
 | App removal | `[extensions.uninstall]` | Select an app and press `⌘X`. Review its files before removal. For a Homebrew cask, Raymarch also runs `brew uninstall --zap --force`. |
 | Words | `words:dictionary`, `words:synonym_search` | Look up definitions or synonyms in the macOS dictionaries. Press Enter to copy a result. |

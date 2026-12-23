@@ -221,7 +221,7 @@ final class ScriptCommands {
         clipboard.setString(text, forType: .string)
     }
 
-    private static func notify(_ title: String, output: String) async throws {
+    static func notify(_ title: String, output: String) async throws {
         guard Bundle.main.bundlePath.hasSuffix(".app"), Bundle.main.bundleIdentifier != nil else {
             throw ConfigError("Notifications need the installed Raymarch app")
         }

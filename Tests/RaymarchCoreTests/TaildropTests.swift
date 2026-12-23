@@ -17,6 +17,13 @@ import Testing
         #expect(Taildrop.targets(fromListing: "") == [])
     }
 
+    @Test func findsPhones() {
+        let status = #"{"Self":{"OS":"macOS"},"Peer":{"a":{"DNSName":"iphone172.x.ts.net.","OS":"iOS"},"b":{"DNSName":"pixel.x.ts.net.","OS":"android"},"c":{"DNSName":"mini.x.ts.net.","OS":"macOS"},"d":{"OS":"iOS"}}}"#
+        #expect(Taildrop.phones(fromStatus: status) == ["iphone172", "pixel"])
+        #expect(Taildrop.phones(fromStatus: #"{"Peer":null}"#).isEmpty)
+        #expect(Taildrop.phones(fromStatus: "").isEmpty)
+    }
+
     @Test func sendsFilesAsSeparateArguments() {
         #expect(Taildrop.arguments(paths: ["/a b", "/c"], name: "mini") ==
                 ["file", "cp", "--update-interval=0", "/a b", "/c", "mini:"])

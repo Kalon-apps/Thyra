@@ -2,7 +2,8 @@ import AppKit
 import RaymarchCore
 
 /// pdf:open lists the PDFs under the configured folders, newest first, and opens the chosen one in the
-/// configured app. The files extension opens PDFs from the root search through this too.
+/// configured app. The list is made in the background at launch and again when a PDF under the folders
+/// changes, so the command shows it at once. The files extension opens PDFs from the root search through this too.
 @MainActor
 final class PDFExtension: LauncherExtension {
     static let id = "pdf"
@@ -13,29 +14,75 @@ final class PDFExtension: LauncherExtension {
     private var app = "", placeholder = ""
     private var docs: [PDFs.Doc] = []
     private var loaded = false
-    /// Counts listings, so an old one that ends late is dropped.
-    private var listing = 0
+    /// Counts changes of the settings, so a listing of the old folders that ends late is dropped.
+    private var generation = 0
+    private var listing = false
+    /// Something changed while a listing ran: list again after it.
+    private var stale = false
+    private var listedAt = Date.distantPast
+    private var watcher: DirectoryWatcher?
+    /// The actions of a file's row in the ⌘K menu, e.g. Send to Phone.
+    private let actions: (String) -> [PanelAction]
     private var active = false
     private let home = NSHomeDirectory()
 
-    init(host: ExtensionHost) { self.host = host }
+    init(host: ExtensionHost, actions: @escaping (String) -> [PanelAction] = { _ in [] }) {
+        self.host = host
+        self.actions = actions
+    }
 
     func apply(_ s: ExtensionSettings) throws {
         let paths = try s.strings("paths").map { ($0 as NSString).expandingTildeInPath }
         let skip = Set(try s.strings("exclude"))
-        if paths != folders || skip != excluded { docs = []; loaded = false; listing += 1 }
-        folders = paths
-        excluded = skip
         app = try s.string("app")
         placeholder = try s.string("placeholder")
+        guard !active || paths != folders || skip != excluded else { return }
+        reset()
+        folders = paths
+        excluded = skip
         active = true
+        watch()
+        load()
     }
 
-    func disable() { active = false }
+    func disable() {
+        reset()
+        active = false
+    }
+
+    private func reset() {
+        generation += 1
+        watcher = nil
+        docs = []
+        loaded = false
+        listing = false
+        stale = false
+        listedAt = .distantPast
+    }
+
+    private func watch() {
+        // FSEvents reports real paths, whatever symlinks the configured ones go through.
+        let real = folders.map { folder -> String in
+            guard let path = realpath(folder, nil) else { return folder }
+            defer { free(path) }
+            return String(cString: path)
+        }
+        let excluded = excluded, library = home + "/Library"
+        watcher = DirectoryWatcher(paths: real, latency: 2, relevant: { path, flags in
+            // Events were dropped: anything may have changed.
+            if flags & kFSEventStreamEventFlagMustScanSubDirs != 0 { return true }
+            let moved = flags & kFSEventStreamEventFlagItemIsDir != 0 && flags & kFSEventStreamEventFlagItemRenamed != 0
+            return PDFs.affects(path, movedFolder: moved, folders: real, excluding: excluded, library: library)
+        }) { [weak self] in
+            guard let self, active else { return }
+            load()
+        }
+    }
 
     var commands: [Command] {
         [Command(id: "open") { [unowned self] in
-            load()
+            // The watcher keeps the list current. This is for folders it can't watch, e.g. on a server.
+            if watcher == nil || Date().timeIntervalSince(listedAt) > 300 { load() }
             host.present(mode, "")
         }]
     }
@@ -59,14 +106,18 @@ final class PDFExtension: LauncherExtension {
         return true
     }
 
-    /// Lists the folders off the main thread; the last list stays on screen until the new one is ready.
+    /// Lists the folders off the main thread; the last list stays in use until the new one is ready.
     private func load() {
-        listing += 1
-        let folders = folders, excluded = excluded, generation = listing
-        Task.detached(priority: .userInitiated) {
+        guard !listing else { stale = true; return }
+        listing = true
+        stale = false
+        let folders = folders, excluded = excluded, generation = generation
+        Task.detached(priority: .utility) {
             let found = PDFs.list(in: folders, excluding: excluded)
             await MainActor.run { [weak self] in
-                guard let self, self.listing == generation else { return }
+                guard let self, self.generation == generation else { return }
+                self.listing = false
+                self.listedAt = Date()
                 // The first listing always redraws: an empty one must replace the "Listing PDFs…" row too.
                 let first = !self.loaded
                 self.loaded = true
@@ -74,6 +125,7 @@ final class PDFExtension: LauncherExtension {
                     self.docs = found
                     self.host.refresh(Self.modeName)
                 }
+                if self.stale { self.load() }
             }
         }
     }
@@ -92,7 +144,7 @@ final class PDFExtension: LauncherExtension {
                 let doc = shown[i]
                 return PanelItem(title: doc.name, iconPath: doc.path,
                                  kind: ItemKind(label: FileSearch.folder(of: doc.path, home: home), standalone: true),
-                                 restoresFocus: false) { [unowned self] in _ = open(doc.path) }
+                                 restoresFocus: false, extraActions: actions(doc.path)) { [unowned self] in _ = open(doc.path) }
             }
         }, onClose: host.backToRoot)
     }
