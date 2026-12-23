@@ -234,11 +234,6 @@ final class RowStyle {
     }
 }
 
-/// A CALayer subclass that disables implicit animations without allocating/bridging a Swift actions dictionary.
-private final class NoActionLayer: CALayer {
-    override func action(forKey event: String) -> (any CAAction)? { nil }
-}
-
 /// One result row, drawn in a single pass into a single layer: icon, title, key caps and kind.
 final class RowView: NSView {
     private let style: RowStyle
@@ -425,7 +420,8 @@ final class RowView: NSView {
             if ring.frame != frame { CATransaction.begin(); CATransaction.setDisableActions(true); ring.frame = frame; CATransaction.commit() }
             return
         }
-        let made = NoActionLayer()
+        let made = CALayer()
+        made.actions = ["position": NSNull(), "bounds": NSNull()]
         made.frame = frame
         let color = style.workingColor
         // The artwork is Herdr's 24-point spinner.svg, scaled to the ring's size.
@@ -506,7 +502,9 @@ final class RowView: NSView {
             return
         }
         let right = self.right ?? {
-            let made = NoActionLayer()
+            let made = CALayer()
+            // A bare layer animates every change unless told not to.
+            made.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "hidden": NSNull()]
             layer.addSublayer(made)
             self.right = made
             return made

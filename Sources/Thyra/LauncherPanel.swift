@@ -70,21 +70,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let editor = NSTextView(usingTextLayoutManager: false)
         editor.layoutManager?.usesFontLeading = false
         editor.isFieldEditor = true
-        editor.drawsBackground = false
-        editor.backgroundColor = .clear
-        editor.usesAdaptiveColorMappingForDarkAppearance = false
         editor.isAutomaticTextCompletionEnabled = false
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.isContinuousSpellCheckingEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticDataDetectionEnabled = false
-        editor.isAutomaticLinkDetectionEnabled = false
         editor.isGrammarCheckingEnabled = false
         editor.enabledTextCheckingTypes = 0
-        editor.wantsLayer = true
-        editor.layer?.contentsFormat = .RGBA8Uint
         if #available(macOS 14.0, *) { editor.inlinePredictionType = .no }
         if #available(macOS 15.0, *) { editor.writingToolsBehavior = .none }
         return editor

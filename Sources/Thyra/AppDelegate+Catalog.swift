@@ -98,7 +98,9 @@ extension AppDelegate {
     var appsMode: PanelMode {
         PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] typed in
             let (prefix, q) = config.prefixes.split(typed)
-            return rootResults(for: q, behind: prefix)
+            let results = rootResults(for: q, behind: prefix)
+            results.scope = catalog(at: Date()).scopes[prefix] ?? ""
+            return results
         }
     }
 
@@ -114,13 +116,7 @@ extension AppDelegate {
         rootFound = found
         rootPrefix = prefix
         let extensions = config.prefixes.all.isEmpty ? activeExtensions : activeExtensions.filter { isHere(type(of: $0).id) }
-        var lead: [PanelItem] = []
-        if !all {
-            for ext in extensions {
-                let items = ext.lead(for: q)
-                if !items.isEmpty { lead.append(contentsOf: items) }
-            }
-        }
+        var lead = all ? [] : extensions.flatMap { $0.lead(for: q) }
         let useAliases = config.search.linkAliases
         let showsLinks = config.show.links && isHere("links"), showsAddresses = config.show.webAddresses && isHere("web_addresses")
         var first: String?
@@ -140,19 +136,9 @@ extension AppDelegate {
         var trail = matching.filter { $0 != first }.compactMap { link in URL(string: link).map { urlItem($0, saved: true) } }
         if all {
             if showsAddresses { trail.append(.hint("Type a web address, such as example.com")) }
-            for ext in extensions {
-                let items = ext.everything()
-                if !items.isEmpty { trail.append(contentsOf: items) }
-            }
+            trail += extensions.flatMap { $0.everything() }
         } else if !blank {
-            for ext in extensions {
-                let items = ext.trail(for: q)
-                if !items.isEmpty { trail.append(contentsOf: items) }
-            }
-            for ext in extensions {
-                let items = ext.last(for: q)
-                if !items.isEmpty { trail.append(contentsOf: items) }
-            }
+            trail += extensions.flatMap { $0.trail(for: q) } + extensions.flatMap { $0.last(for: q) }
         }
         // Extensions can add catalog hits too. Only after they run do we know which
         // fallbacks remain. Build their query-specific actions only if they scroll into view.
@@ -161,7 +147,7 @@ extension AppDelegate {
         if all, found.isEmpty, trail.isEmpty, fallbacks.isEmpty { trail = [.hint("Nothing to show here")] }
         let text = fallbacks.isEmpty || blank ? nil : q.trimmingCharacters(in: .whitespacesAndNewlines)
         let end = lead.count + found.count + trail.count
-        let results = PanelResults(count: end + fallbacks.count) { [unowned self] i in
+        return PanelResults(count: end + fallbacks.count) { [unowned self] i in
             if i < lead.count { return lead[i] }
             if i >= end {
                 let hit = fallbacks[i - end]
@@ -171,8 +157,6 @@ extension AppDelegate {
             let hit = found[i - lead.count]
             return row(catalog, hit)
         }
-        results.scope = catalog.scopes[prefix] ?? ""
-        return results
     }
 
     /// The row of a catalog hit, kept until the catalog is rebuilt. A command whose symbol shows its

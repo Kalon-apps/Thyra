@@ -2,56 +2,19 @@ import AppKit
 import ThyraCore
 
 extension LauncherPanel {
-    /// Checks whether the footer state matches `footerState` without allocating hint arrays or closures.
-    private func footerMatches(height: CGFloat) -> Bool {
-        guard let prev = footerState,
-              prev.height == height,
-              prev.status == statusText,
-              prev.back == (mode.onClose != nil) else { return false }
-        let expected = prev.hints
-        guard overlay == .none, selected < results.count else { return expected.isEmpty }
-        let item = results[selected]
-        var idx = 0
-        @inline(__always)
-        func check(_ title: String, _ keys: [String]) -> Bool {
-            guard idx < expected.count, expected[idx].title == title, expected[idx].keys == keys else { return false }
-            idx += 1
-            return true
-        }
-        for action in item.extraActions where action.shortcut != nil {
-            if !check(action.title, action.shortcut?.symbols ?? []) { return false }
-        }
-        if item.hotkeyTarget != nil, item.quit == nil {
-            if !check("Set Hotkey", config.keybinds.setHotkey.first?.symbols ?? []) { return false }
-        }
-        if let save = item.saveLink {
-            if !check(save.title, config.keybinds.saveLink.first?.symbols ?? []) { return false }
-        }
-        if item.setAlias != nil {
-            if !check("Set Alias", config.keybinds.setAlias.first?.symbols ?? []) { return false }
-        }
-        if let copy = item.copy {
-            if !check(copy.title, config.keybinds.copy.first?.symbols ?? []) { return false }
-        }
-        return idx == expected.count
-    }
-
-    /// Invokes the `index`-th footer hint for whatever item is currently selected.
-    private func runFooterHint(_ index: Int) {
-        let entries = menuEntries(footerOnly: true)
-        if index < entries.count { entries[index].run() }
-    }
-
     func layoutFooter(height: CGFloat) {
         let a = config.appearance, pad = a.padding, fh = footerHeight
         guard a.footer else { return }
         // Menu commands are offered right to left before "Actions" in menu order, while they fit. Moving
-        // the selection mostly leaves the same ones: then the footer stays as it is with zero allocations.
-        if footerMatches(height: height) { return }
+        // the selection mostly leaves the same ones: then the footer stays as it is and takes the new actions.
         let shownEntries = overlay == .none ? menuEntries(footerOnly: true) : []
         let state = FooterState(height: height, status: statusText,
                                 hints: shownEntries.map { FooterState.Hint(title: $0.title, keys: $0.keys) },
                                 back: mode.onClose != nil)
+        if state == footerState {
+            for i in footerHints.indices { footerHints[i].run = shownEntries[i].run }
+            return
+        }
         footerState = state
         footer.frame = NSRect(x: 0, y: height - fh, width: a.width, height: fh)
         footerLine.frame = NSRect(x: 0, y: 0, width: a.width, height: 1)
@@ -76,17 +39,15 @@ extension LauncherPanel {
         let statusWidth = statusText.isEmpty ? 0 : min(ceil(status.intrinsicContentSize.width), a.width / 2)
         let leftLimit = left + (statusWidth > 0 ? statusWidth + pad * 2 : 0)
         let available = actionsLabel.frame.minX - pad * 2 - leftLimit
-        var groups: [(NSTextField, KeycapsView, CGFloat, Int)] = []
+        var groups: [(NSTextField, KeycapsView, CGFloat, () -> Void)] = []
         var used: CGFloat = 0
-        for (entryIndex, entry) in shownEntries.enumerated() {
+        for entry in shownEntries {
             // A hint's views are made once and kept in the footer, hidden while it isn't offered.
             let name = entry.title + "\u{1}" + entry.keys.joined(separator: "\u{1}")
             let (label, caps) = hintViews[name] ?? {
                 let label = NSTextField(labelWithString: entry.title)
                 label.font = actionsLabel.font
                 label.textColor = NSColor(a.foreground)
-                label.wantsLayer = true
-                label.layer?.contentsFormat = .RGBA8Uint
                 label.sizeToFit()
                 label.frame.size.width = ceil(label.frame.width) + 2 // labels clip their last glyph at the exact width
                 let caps = KeycapsView()
@@ -104,7 +65,7 @@ extension LauncherPanel {
             let w = label.frame.width + (entry.keys.isEmpty ? 0 : pad + ceil(caps.intrinsicContentSize.width))
             guard used + w + (groups.isEmpty ? 0 : pad * 2) <= available else { break }
             used += w + (groups.isEmpty ? 0 : pad * 2)
-            groups.append((label, caps, w, entryIndex))
+            groups.append((label, caps, w, entry.run))
         }
         // Hiding and immediately showing a shared hint invalidates AppKit's display cycle
         // twice. Keep it in place and replace only its action when the selection changes.
@@ -114,7 +75,7 @@ extension LauncherPanel {
         }
         footerHints.removeAll(keepingCapacity: true)
         var right = actionsLabel.frame.minX - pad * 2
-        for (label, caps, w, entryIndex) in groups.reversed() {
+        for (label, caps, w, run) in groups.reversed() {
             let x = right - w
             let ls = label.frame.size, ks = caps.intrinsicContentSize
             label.frame = NSRect(x: x, y: ((fh - ls.height) / 2).rounded(), width: ls.width, height: ceil(ls.height))
@@ -122,7 +83,7 @@ extension LauncherPanel {
                                 width: ceil(ks.width), height: ceil(ks.height))
             if caps.isHidden != caps.keys.isEmpty { caps.isHidden = caps.keys.isEmpty }
             if label.isHidden { label.isHidden = false }
-            footerHints.insert((label, caps, { [unowned self] in self.runFooterHint(entryIndex) }), at: 0)
+            footerHints.insert((label, caps, run), at: 0)
             right = x - pad * 2
         }
         let sh = ceil(status.intrinsicContentSize.height)

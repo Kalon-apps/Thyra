@@ -134,10 +134,9 @@ final class Keycaps {
 }
 
 /// Key caps as a view of their own, for the footer and the actions menu.
-/// Draws into a compact 8-bit CGImage via updateLayer() instead of an AppKit rgba64 backing store.
 final class KeycapsView: NSView {
     var keys: [String] = [] {
-        didSet { if keys != oldValue { invalidateIntrinsicContentSize(); drawn = nil; needsDisplay = true } }
+        didSet { if keys != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } }
     }
     var font = NSFont.systemFont(ofSize: 11) { didSet { restyle() } }
     var textColor = NSColor.labelColor { didSet { restyle() } }
@@ -150,71 +149,16 @@ final class KeycapsView: NSView {
         made = caps
         return caps
     }
-    private struct Drawn: Equatable {
-        let keys: [String]
-        let size: CGSize
-        let scale: CGFloat
-    }
-    private var drawn: Drawn?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
 
     private func restyle() {
         made = nil
-        drawn = nil
         invalidateIntrinsicContentSize()
         needsDisplay = true
     }
 
     override var isFlipped: Bool { true }
-    override var wantsUpdateLayer: Bool { true }
 
     override var intrinsicContentSize: NSSize { caps.size(keys) }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        let changed = newSize != frame.size
-        super.setFrameSize(newSize)
-        if changed { drawn = nil; needsDisplay = true }
-    }
-
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        drawn = nil
-        needsDisplay = true
-    }
-
-    override func updateLayer() {
-        guard let layer, let window else { return }
-        let scale = window.backingScaleFactor
-        let state = Drawn(keys: keys, size: bounds.size, scale: scale)
-        if drawn == state { return }
-        drawn = state
-        let w = Int((bounds.width * scale).rounded()), h = Int((bounds.height * scale).rounded())
-        guard !keys.isEmpty, w > 0, h > 0 else { layer.contents = nil; return }
-        let space = window.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let bpr = w * 4, size = bpr * h
-        guard let pixels = calloc(size, 1) else { return }
-        guard let ctx = CGContext(data: pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bpr,
-                                  space: space, bitmapInfo: IconCache.bitmapInfo),
-              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size,
-                                            releaseData: { _, data, _ in free(UnsafeMutableRawPointer(mutating: data)) })
-        else { free(pixels); return }
-        ctx.translateBy(x: 0, y: CGFloat(h))
-        ctx.scaleBy(x: scale, y: -scale)
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        caps.draw(keys, at: NSPoint(x: 0, y: (bounds.height - caps.capHeight) / 2), in: ctx)
-        let img = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: bpr, space: space,
-                          bitmapInfo: CGBitmapInfo(rawValue: IconCache.bitmapInfo), provider: provider,
-                          decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        if layer.contentsScale != scale { layer.contentsScale = scale }
-        layer.contents = img
-    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
