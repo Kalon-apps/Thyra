@@ -33,6 +33,7 @@ public struct Config {
     /// Close the launcher when another window or app takes focus; false keeps it open until closed.
     public var closeOnFocusLoss: Bool
     public var show: Show
+    public var prefixes: Prefixes
     public var search: Search
     public var appearance: Appearance
     public var keybinds: Keybinds
@@ -111,6 +112,13 @@ public struct Config {
                 return strs.count == a.count ? strs : nil
             }
         }
+        func stringTable(_ section: String, _ key: String) throws -> [String: String] {
+            try get(section, key) { v -> [String: String]? in
+                guard let t = v.table else { return nil }
+                let strs = t.compactMapValues(\.string)
+                return strs.count == t.count ? strs : nil
+            }
+        }
         func commandIDs(_ section: String, _ key: String) throws -> [String] {
             try strings(section, key).map { Self.wordCommands[$0] ?? $0 }
         }
@@ -139,6 +147,8 @@ public struct Config {
             labels: try get("show", "labels", \.bool),
             hide: try strings("show", "hide")
         )
+        prefixes = try Prefixes(kinds: Swift.Dictionary(uniqueKeysWithValues: Prefixes.kinds.map { ($0.name, try get("prefix", $0.name, \.string)) }),
+                                commands: stringTable("prefix", "commands"))
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
@@ -227,13 +237,6 @@ public struct Config {
             maxItems: max(1, try get("color_picker", "max_items", \.int)),
             placeholder: try get("color_picker", "placeholder", \.string)
         )
-        func stringTable(_ section: String, _ key: String) throws -> [String: String] {
-            try get(section, key) { v -> [String: String]? in
-                guard let t = v.table else { return nil }
-                let strs = t.compactMapValues(\.string)
-                return strs.count == t.count ? strs : nil
-            }
-        }
         commandSymbols = try stringTable("commands", "symbols")
         disabledCommands = Set(try commandIDs("commands", "disabled"))
         buriedApps = try strings("buried", "apps")

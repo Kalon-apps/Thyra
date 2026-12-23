@@ -40,6 +40,43 @@ extension Config {
     # command file whose name begins with work-, "spotify:" everything of that extension.
     hide = []
 
+    # Prefixes keep the list short: a kind of row with a prefix is listed only after you type the prefix.
+    # With links = "/", `/ git` finds only saved links, `/` alone lists all of them, and `git` leaves them out.
+    # Everything without a prefix is in the normal list. Several kinds can share a prefix, the longest one that
+    # fits counts, and capital letters don't matter. A prefix that ends in a letter or a digit needs a space
+    # after it, so "b" doesn't get in the way of "brave". One that begins like a sum, such as "-" or "2", is
+    # refused. What is off stays off. thyra:prefixes lists the prefixes you have.
+    [prefix]
+    apps = ""
+    # The kinds of commands, as under [show].
+    mac_commands = ""
+    launcher_commands = ""
+    own_commands = ""
+    # Saved links.
+    links = ""
+    # A typed web address.
+    web_addresses = ""
+    # The commands of search.fallbacks. They get the text after the prefix.
+    fallbacks = ""
+    # Rows of extensions, by the extension's name.
+    files = ""
+    system_settings = ""
+    calculator = ""
+    natural_calc = ""
+    # Behind a prefix the word brew is not needed: `b install wget`.
+    brew = ""
+    steam = ""
+    rex = ""
+    herdr = ""
+    semantic = ""
+
+    # Prefixes for commands that belong together, by the beginning of their ids, or for a single one by its
+    # whole id: "script:lua:work-" = ";". The longest beginning that fits counts, before the kinds above, and
+    # an empty text puts the commands into the normal list.
+    [prefix.commands]
+    # Stays where you find it, whatever prefix the launcher's own commands have.
+    "thyra:prefixes" = ""
+
     [search]
     # Directories scanned for .app bundles, or single .app bundles. "~" expands to your home directory.
     paths = [
@@ -230,6 +267,7 @@ extension Config {
     "thyra:keybinds" = "keyboard"
     "thyra:extensions" = "puzzlepiece.extension"
     "thyra:usage" = "chart.bar"
+    "thyra:prefixes" = "text.magnifyingglass"
     "rex:agents" = "sparkles"
     "herdr:agents" = "sparkles"
     "brew:install" = "shippingbox"

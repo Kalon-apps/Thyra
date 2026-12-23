@@ -22,10 +22,22 @@ extension Config {
     /// Whether the root search lists a command. One it leaves out keeps its hotkeys.
     public func listsCommand(_ id: String) -> Bool {
         if show.hide.contains(where: { !$0.isEmpty && id.hasPrefix($0) }) { return false }
-        if id.hasPrefix("thyra:") { return show.launcherCommands }
-        let own = id.hasPrefix("script:") || (id.hasSuffix(":search") && linkGroups[String(id.dropLast(":search".count))] != nil)
-        return own ? show.ownCommands : show.macCommands
+        switch kind(ofCommand: id) {
+        case "launcher_commands": return show.launcherCommands
+        case "own_commands": return show.ownCommands
+        default: return show.macCommands
+        }
     }
+
+    /// The kind of row a command is, by its name under [show] and [prefix].
+    private func kind(ofCommand id: String) -> String {
+        if id.hasPrefix("thyra:") { return "launcher_commands" }
+        let own = id.hasPrefix("script:") || (id.hasSuffix(":search") && linkGroups[String(id.dropLast(":search".count))] != nil)
+        return own ? "own_commands" : "mac_commands"
+    }
+
+    /// The prefix that a command is listed behind; empty for one in the normal list.
+    public func prefix(ofCommand id: String) -> String { prefixes.prefix(ofCommand: id, kind: kind(ofCommand: id)) }
 
     public struct Search {
         public var paths: [String]
