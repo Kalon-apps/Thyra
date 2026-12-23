@@ -32,6 +32,15 @@ import Testing
         #expect(SystemSettings.search(" ", in: entries, limit: 5).isEmpty)
     }
 
+    @Test func rootSearchListsWhatWasMeant() {
+        let index = SystemSettings.Index(entries)
+        func found(_ q: String) -> [String] { index.rootSearch(q, limit: 5).map(\.title) }
+        #expect(found("mouse") == ["Mouse", "Mouse buttons", "Mouse sensitivity"])
+        #expect(found("pointer") == ["Mouse sensitivity"] && found("mouse scroll") == ["Mouse buttons"])
+        #expect(found("wallp") == ["Wallpaper"])
+        #expect(found("olling").isEmpty && found("msy").isEmpty && found("").isEmpty)
+    }
+
     @Test func languageFallbacks() {
         #expect(SystemSettings.candidates(["en-GB", "fr"]) == ["en_GB", "en", "fr", "en_AU"])
     }

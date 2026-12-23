@@ -18,7 +18,7 @@ extension AppDelegate {
         /// The name shown for each hit, which the index searches.
         let names: [String]
         let descriptions: [String: String]
-        let index: SearchIndex
+        let index: RootSearch
         /// [aliases] of each hit, and the hit each lowercased alias belongs to.
         let aliases: [[String]]
         let aliasIndex: [String: Int]
@@ -53,12 +53,11 @@ extension AppDelegate {
             }
             var aliasIndex: [String: Int] = [:]
             for (i, list) in aliases.enumerated() { for a in list where aliasIndex[a.lowercased()] == nil { aliasIndex[a.lowercased()] = i } }
-            let searchNames = zip(zip(hits, names), aliases).map { pair, aliases -> String in
-                let (hit, name) = pair
-                guard case .command(let command) = hit, command.title != command.id else {
-                    return ItemAliases.searchName(name, aliases)
-                }
-                return ItemAliases.searchName(name + " " + command.id, aliases)
+            // The id of a command is not shown when it has a title: it counts as hidden words, without the
+            // "script:lua:" that says only where the command is from.
+            let ids = hits.map { hit -> String in
+                guard case .command(let c) = hit, c.title != c.id else { return "" }
+                return c.id.replacingOccurrences(of: "^script:(lua:)?", with: "", options: .regularExpression)
             }
             let keys = hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
             var descriptions: [String: String] = [:]
@@ -70,7 +69,7 @@ extension AppDelegate {
             let fallbacks = config.search.fallbacks.compactMap { indexByKey["command:" + $0] }
                 .filter { seen.insert($0).inserted }
             return Catalog(hits: hits, keys: keys, indexByKey: indexByKey,
-                           names: names, descriptions: descriptions, index: SearchIndex(names: searchNames), aliases: aliases, aliasIndex: aliasIndex,
+                           names: names, descriptions: descriptions, index: RootSearch(shown: zip(names, aliases).map(ItemAliases.searchName), hidden: ids), aliases: aliases, aliasIndex: aliasIndex,
                            fallbacks: fallbacks)
         }()
         if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {

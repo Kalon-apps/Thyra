@@ -34,7 +34,7 @@ final class SystemSettingsExtension: LauncherExtension {
 
     func trail(for query: String) -> [PanelItem] {
         guard inSearch, let index, query.trimmingCharacters(in: .whitespaces).count >= minLength else { return [] }
-        return index.search(query, limit: maxResults).map { item($0, prefix: true) }
+        return index.rootSearch(query, limit: maxResults).map { item($0, prefix: true) }
     }
 
     private var mode: PanelMode {

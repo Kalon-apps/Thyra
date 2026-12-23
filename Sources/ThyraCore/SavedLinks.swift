@@ -50,11 +50,11 @@ public struct SavedLinks {
     /// The saved links matching the typed text, best first; none for empty text. With `aliases`, a
     /// link's alias matches too, and the link with exactly that alias is first.
     public func matching(_ query: String, limit: Int = 20, aliases useAliases: Bool = true) -> [String] {
-        guard useAliases else { return Fuzzy.rank(query, entries, limit: limit, name: Self.name) }
-        let ranked = Fuzzy.rank(query, entries, limit: limit) { link in
-            aliases[link].map { $0 + " " + Self.name(link) } ?? Self.name(link)
+        let names = entries.map { link in
+            (useAliases ? aliases[link].map { $0 + " " } ?? "" : "") + Self.name(link)
         }
-        guard let exact = link(aliased: query) else { return ranked }
+        let ranked = RootSearch(shown: names, hidden: names.map { _ in "" }).rank(query).prefix(limit).map { entries[$0] }
+        guard useAliases, let exact = link(aliased: query) else { return ranked }
         return [exact] + ranked.filter { $0 != exact }
     }
 

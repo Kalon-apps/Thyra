@@ -100,12 +100,12 @@ final class AgentList<Agent: Sendable & Equatable> {
     private struct Loaded {
         let agents: [Agent]
         let labels: [AgentLabel]
-        let index: SearchIndex
+        let index: RootSearch
 
         init(_ agents: [Agent], labels: [AgentLabel]) {
             self.agents = agents
             self.labels = labels
-            index = SearchIndex(names: labels.map { $0.dir.isEmpty ? $0.title : $0.title + " " + $0.dir })
+            index = RootSearch(shown: labels.map { $0.dir.isEmpty ? $0.title : $0.title + " " + $0.dir }, hidden: labels.map { _ in "" })
         }
     }
     private enum State {

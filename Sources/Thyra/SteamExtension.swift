@@ -11,6 +11,7 @@ final class SteamExtension: LauncherExtension {
     private var root = "", placeholder = ""
     private var rootSearch = true, minLength = 2
     private var games: [Steam.Game] = []
+    private var index = RootSearch(shown: [], hidden: [])
     private var icons: [String: String] = [:]
     private var loaded = false
     /// Counts listings, so an old one that ends late is dropped.
@@ -20,7 +21,7 @@ final class SteamExtension: LauncherExtension {
 
     func apply(_ s: ExtensionSettings) throws {
         let path = try s.path("path")
-        if path != root { games = []; loaded = false }
+        if path != root { games = []; index = RootSearch(shown: [], hidden: []); loaded = false }
         root = path
         placeholder = try s.string("placeholder")
         rootSearch = try s.bool("root_search")
@@ -38,7 +39,7 @@ final class SteamExtension: LauncherExtension {
     func trail(for query: String) -> [PanelItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard rootSearch, text.count >= minLength else { return [] }
-        return Steam.search(games, text).prefix(5).map(item)
+        return index.rank(text).prefix(5).map { item(games[$0]) }
     }
 
     /// Lists again on close, so a game installed meanwhile shows next time.
@@ -56,6 +57,7 @@ final class SteamExtension: LauncherExtension {
                 self.loaded = true
                 if first || found != self.games {
                     self.games = found
+                    self.index = RootSearch(shown: found.map(\.name), hidden: found.map { _ in "" })
                     self.icons = icons
                     self.host.refresh(Self.modeName)
                 }

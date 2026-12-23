@@ -62,17 +62,51 @@ public enum FileSearch {
     /// Whether a name still matches typed text by the same rule as the query: each word starts a word
     /// of the name. Earlier results are filtered with this while a new query runs, so the list never blinks.
     public static func matches(_ name: String, _ text: String) -> Bool {
-        // Words start after punctuation, between letters and digits, and at a capital after a lowercase letter.
         let chars = Array(name), lower = Array(name.lowercased())
         guard chars.count == lower.count else { return name.lowercased().contains(text.lowercased()) }
-        let starts = chars.indices.filter { i in
-            guard i > 0 else { return true }
-            let a = chars[i - 1], b = chars[i]
-            return !(a.isLetter || a.isNumber) || a.isNumber != b.isNumber || (a.isLowercase && b.isUppercase)
-        }
+        let starts = chars.indices.filter { Sign(chars[$0]).beginsWord(after: $0 > 0 ? Sign(chars[$0 - 1]) : nil) }
         return text.lowercased().split(whereSeparator: \.isWhitespace).allSatisfy { word in
             let w = Array(word)
             return starts.contains { s in s + w.count <= lower.count && lower[s..<s + w.count].elementsEqual(w) }
+        }
+    }
+
+    /// What a character is, as far as the beginnings of words go.
+    enum Sign {
+        case lower, upper, letter, digit, apostrophe, other
+
+        init(_ c: Character) {
+            if let ascii = c.asciiValue { self.init(ascii: ascii) }
+            else if c == "’" { self = .apostrophe }
+            else if c.isNumber { self = .digit }
+            else if c.isLetter { self = c.isLowercase ? .lower : c.isUppercase ? .upper : .letter }
+            else { self = .other }
+        }
+
+        /// Without asking Unicode, which takes a hundred times as long.
+        @inline(__always)
+        init(ascii: UInt8) {
+            switch ascii {
+            case 0x61...0x7A: self = .lower
+            case 0x41...0x5A: self = .upper
+            case 0x30...0x39: self = .digit
+            case 0x27: self = .apostrophe
+            default: self = .other
+            }
+        }
+
+        /// Words start after punctuation, between letters and digits, and at a capital after a lowercase
+        /// letter. An apostrophe is part of its word.
+        @inline(__always)
+        func beginsWord(after before: Sign?) -> Bool {
+            guard let before else { return true }
+            switch before {
+            case .apostrophe: return false
+            case .other: return true
+            case .digit: return self != .digit
+            case .lower: return self != .lower && self != .letter
+            case .upper, .letter: return self != .lower && self != .upper && self != .letter
+            }
         }
     }
 

@@ -98,6 +98,9 @@ public enum SystemSettings {
         private let keywords: Corpus
         /// Title, pane and keywords of each option; empty for a pane, which is found by its name alone.
         private let text: Corpus
+        /// The same by the rules of the root search, where a pane comes before its options.
+        private let root: RootSearch
+        private let rootBoost: [Int]
 
         public init(_ entries: [Entry]) {
             self.entries = entries
@@ -106,7 +109,14 @@ public enum SystemSettings {
             keywords = Corpus(entries.map {
                 $0.keywords.split(separator: ",").map { "\n" + $0.trimmingCharacters(in: .whitespaces) }.joined()
             })
+            root = RootSearch(shown: entries.map(\.title), hidden: entries.map { $0.anchor == nil ? "" : $0.pane + " " + $0.keywords })
+            rootBoost = entries.map { $0.anchor == nil ? 100 : 0 }
             text = Corpus(entries.map { $0.anchor == nil ? "" : ($0.title + " " + $0.pane + " " + $0.keywords).lowercased() })
+        }
+
+        /// The entries for a query in the root search, which lists only what was clearly meant.
+        public func rootSearch(_ query: String, limit: Int) -> [Entry] {
+            root.rank(query, boost: rootBoost).prefix(limit).map { entries[$0] }
         }
 
         /// Entries for a query, best first: by name (panes before their options), then by a keyword
