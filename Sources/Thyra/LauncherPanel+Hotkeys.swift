@@ -23,11 +23,40 @@ extension LauncherPanel {
         // A hidden window lays out and draws nothing by itself, so it is told to.
         contentView?.layoutSubtreeIfNeeded()
         for row in rows where !row.isHidden { row.drawIfStale() }
+        scheduleIdleCleanup()
+    }
+
+    func cancelIdleCleanup() {
+        idleCleanup?.cancel()
+        idleCleanup = nil
+    }
+
+    /// Schedules release of off-screen pixel caches once the panel has rested hidden for 2 seconds.
+    /// Prewarmed visible RowView layers retain their own layer.contents so the next open draws 0 rows.
+    func scheduleIdleCleanup() {
+        idleCleanup?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isVisible else { return }
+            self.reclaimIdleMemory()
+        }
+        idleCleanup = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    func reclaimIdleMemory() {
+        style?.clearImages(keepingCapacity: false)
+        style?.lines.clear(keepingCapacity: false)
+        readyImages.removeAll(keepingCapacity: false)
+        detailView.clearHidden()
+        // Return pooled row pages and already-freed empty malloc magazines back to the OS.
+        RowView.drainPixelPool()
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     /// Lays the panel out off screen without taking keyboard focus, for --snapshot: rendering it
     /// must never steal what the user is typing elsewhere.
     func preview(_ mode: PanelMode, query: String = "", actions: Bool = false, record: Bool = false) {
+        cancelIdleCleanup()
         self.mode = mode
         chooseInput()
         setPlaceholder()

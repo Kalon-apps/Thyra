@@ -1,5 +1,6 @@
 import AppKit
 import ThyraCore
+import os
 
 /// Lines of text laid out once and kept, so a title scrolling back into view or a kind shown on every
 /// row is never shaped twice. A style is a font and a color, registered up front.
@@ -19,7 +20,7 @@ final class LineCache {
     private var attributes: [CFDictionary] = []
     private var lines: [Key: Line] = [:]
 
-    func clear() { lines.removeAll() }
+    func clear(keepingCapacity: Bool = false) { lines.removeAll(keepingCapacity: keepingCapacity) }
 
     func addStyle(font: NSFont, color: NSColor) -> Int {
         attributes.append([kCTFontAttributeName as String: font,
@@ -98,9 +99,9 @@ private final class RowPixels<Key: Hashable> {
 
     init(limit: Int) { self.limit = limit }
 
-    func clear() {
-        entries.removeAll(keepingCapacity: true)
-        order.removeAll(keepingCapacity: true)
+    func clear(keepingCapacity: Bool = false) {
+        entries.removeAll(keepingCapacity: keepingCapacity)
+        order.removeAll(keepingCapacity: keepingCapacity)
         bytes = 0
         head = 0
     }
@@ -156,13 +157,14 @@ final class RowStyle {
         let size: CGSize
         let scale: CGFloat
     }
-    private let leftImages = RowPixels<LeftKey>(limit: 8 * 1024 * 1024)
-    private let rightImages = RowPixels<RightKey>(limit: 4 * 1024 * 1024)
+    private let leftImages = RowPixels<LeftKey>(limit: 6 * 1024 * 1024)
+    private let rightImages = RowPixels<RightKey>(limit: 2 * 1024 * 1024)
+    private var kindWidths: [String: CGFloat] = [:]
     var cacheTitles = true
 
-    func clearImages() {
-        leftImages.clear()
-        rightImages.clear()
+    func clearImages(keepingCapacity: Bool = false) {
+        leftImages.clear(keepingCapacity: keepingCapacity)
+        rightImages.clear(keepingCapacity: keepingCapacity)
     }
 
     func leftImage(_ c: RowContent, title: CTLine?, size: CGSize, scale: CGFloat, draw: () -> CGImage?) -> CGImage? {
@@ -212,7 +214,13 @@ final class RowStyle {
     }
 
     /// Width of a kind label, with the 2pt a label leaves on each side of its text.
-    func kindWidth(_ text: String) -> CGFloat { ceil(lines.line(text, style: kind).width) + 4 }
+    func kindWidth(_ text: String) -> CGFloat {
+        if let hit = kindWidths[text] { return hit }
+        let w = ceil(lines.line(text, style: kind).width) + 4
+        if kindWidths.count >= 256 { kindWidths.removeAll(keepingCapacity: true) }
+        kindWidths[text] = w
+        return w
+    }
 
     /// Space between the title and the first alias box, and between boxes; text inset inside a box.
     let aliasGap: CGFloat = 6, aliasInset: CGFloat = 5
@@ -514,18 +522,64 @@ final class RowView: NSView {
         if right.contents as AnyObject? !== image { right.contents = image }
     }
 
+    /// Small recycling pool of anonymous mmap buffers for row patches: avoids MALLOC_SMALL
+    /// fragmentation permanently, reuses warm pages during active scrolling with zero page faults,
+    /// and unmaps every pooled page back to the OS on idle cleanup.
+    private enum PixelPool {
+        private static let maxBuffers = 16
+        private static let buffers = OSAllocatedUnfairLock<[(ptr: UnsafeMutableRawPointer, size: Int)]>(uncheckedState: [])
+
+        static func acquire(allocSize: Int, zeroBytes: Int) -> UnsafeMutableRawPointer? {
+            if let reused = buffers.withLockUnchecked({ list -> UnsafeMutableRawPointer? in
+                guard let idx = list.firstIndex(where: { $0.size == allocSize }) else { return nil }
+                return list.remove(at: idx).ptr
+            }) {
+                memset(reused, 0, zeroBytes)
+                return reused
+            }
+            let mapped = mmap(nil, allocSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)
+            return mapped == MAP_FAILED ? nil : mapped
+        }
+
+        static func release(_ ptr: UnsafeMutableRawPointer, allocSize: Int) {
+            let overflow = buffers.withLockUnchecked { list -> Bool in
+                guard list.count < maxBuffers else { return true }
+                list.append((ptr, allocSize))
+                return false
+            }
+            if overflow { munmap(ptr, allocSize) }
+        }
+
+        static func drain() {
+            let all = buffers.withLockUnchecked { list -> [(ptr: UnsafeMutableRawPointer, size: Int)] in
+                let copy = list
+                list.removeAll(keepingCapacity: false)
+                return copy
+            }
+            for item in all { munmap(item.ptr, item.size) }
+        }
+    }
+
+    static func drainPixelPool() { PixelPool.drain() }
+
     /// A patch of pixels `width` by `height` points drawn by `draw`, with the origin at its top left.
     private static func pixels(width: CGFloat, height: CGFloat, scale: CGFloat, space: CGColorSpace,
                                draw: (CGContext) -> Void) -> CGImage? {
         let w = Int((width * scale).rounded()), h = Int((height * scale).rounded())
         let bytesPerRow = w * 4, size = bytesPerRow * h
-        // The pixels are handed to the image as they are, to free when it is done: no copy is made.
-        guard size > 0, let pixels = calloc(size, 1) else { return nil }
+        guard size > 0 else { return nil }
+        let pageSize = Int(vm_page_size)
+        let allocSize = (size + pageSize - 1) & ~(pageSize - 1)
+        guard let pixels = PixelPool.acquire(allocSize: allocSize, zeroBytes: size) else { return nil }
         guard let ctx = CGContext(data: pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
                                   space: space, bitmapInfo: IconCache.bitmapInfo),
-              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size,
-                                            releaseData: { _, data, _ in free(UnsafeMutableRawPointer(mutating: data)) })
-        else { free(pixels); return nil }
+              let provider = CGDataProvider(dataInfo: UnsafeMutableRawPointer(bitPattern: allocSize),
+                                            data: pixels, size: size,
+                                            releaseData: { info, data, size in
+                                                let len = info.map { Int(bitPattern: $0) } ?? size
+                                                PixelPool.release(UnsafeMutableRawPointer(mutating: data), allocSize: len)
+                                            })
+        else { PixelPool.release(pixels, allocSize: allocSize); return nil }
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: scale, y: -scale)
         draw(ctx)

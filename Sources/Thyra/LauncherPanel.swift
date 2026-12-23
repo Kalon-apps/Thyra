@@ -181,6 +181,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     let actionsMenuView = FlippedView()
     var menuRows: [MenuRow] = []
     var statusClear: DispatchWorkItem?
+    /// Releases off-screen row caches and hidden previews shortly after the panel closes.
+    var idleCleanup: DispatchWorkItem?
 
     struct MenuEntry {
         let title: String

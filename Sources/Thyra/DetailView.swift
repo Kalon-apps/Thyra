@@ -48,7 +48,7 @@ final class DetailView: FlippedView {
     func show(_ detail: PanelDetail?) {
         guard detail?.id != shown || detail == nil else { return }
         shown = detail?.id
-        guard let detail else { isHidden = true; termGroup = nil; return }
+        guard let detail else { isHidden = true; termGroup = nil; image.image = nil; return }
         isHidden = false
         let pad = a.padding, width = bounds.width, rowH = (a.rowHeight * 0.9).rounded()
         divider.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
@@ -147,6 +147,18 @@ final class DetailView: FlippedView {
         cache.countLimit = 8
         return cache
     }()
+
+    /// Drops cached image previews and any hidden preview content while the panel rests closed.
+    func clearHidden() {
+        Self.previews.removeAllObjects()
+        guard isHidden else { return }
+        shown = nil
+        termGroup = nil
+        termLines = []
+        image.image = nil
+        text.stringValue = ""
+        terminal.attributedStringValue = NSAttributedString()
+    }
 
     /// Shows the image file, no larger than `area`. Reading a large image takes 100 ms, so it is read off
     /// the main thread, at the size it shows and no larger; the pane is empty until then.

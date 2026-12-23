@@ -7,6 +7,7 @@ extension LauncherPanel {
     /// Shows the panel in `mode`, starting with `query` typed (and selected, so typing replaces it).
     /// `selectQuery` false leaves the caret after a prefilled query instead, e.g. "brew install ".
     func present(_ mode: PanelMode, query: String = "", selectQuery: Bool = true) {
+        cancelIdleCleanup()
         if isVisible { self.mode.onLeave?() }
         self.mode = mode
         chooseInput()
@@ -83,6 +84,7 @@ extension LauncherPanel {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         orderOut(nil)
+        if wasVisible { scheduleIdleCleanup() }
         if wasVisible && restoreFocus, let app = previousApp { refocus(app) }
         previousApp = nil
     }

@@ -1,0 +1,72 @@
+import AppKit
+import ImageIO
+import ThyraCore
+import Testing
+@testable import Thyra
+
+@MainActor
+@Suite struct LighterPanelTests {
+    @Test func idleCleanupReclaimsOffscreenCachesWithoutRedrawingOnReopen() {
+        _ = NSApplication.shared
+        let panel = LauncherPanel(config: Config.standard)
+        let items = (0..<12).map { i in
+            var item = PanelItem(title: "App \(i)", kind: .application) {}
+            item.hotkeyTarget = .app("App \(i)")
+            return item
+        }
+        let mode = PanelMode(name: "apps", placeholder: "") { query in
+            let filtered = query.isEmpty ? items : items.filter { $0.title.localizedCaseInsensitiveContains(query) }
+            return PanelResults(filtered)
+        }
+        panel.preview(mode, query: "")
+        panel.displayIfNeeded()
+        CATransaction.flush()
+        panel.setQuery("App 1")
+        panel.displayIfNeeded()
+        CATransaction.flush()
+        panel.dismiss(restoreFocus: false)
+        panel.prewarm(mode, query: "")
+
+        // Simulate idle timer firing after panel has rested closed.
+        panel.reclaimIdleMemory()
+        #expect(panel.readyImages.isEmpty)
+
+        // Reopening after idle cleanup must draw 0 rows because prewarmed layers kept their contents.
+        let drawnBefore = LauncherPanel.rowsDrawn
+        panel.preview(mode, query: "")
+        panel.displayIfNeeded()
+        CATransaction.flush()
+        #expect(LauncherPanel.rowsDrawn == drawnBefore)
+        panel.dismiss(restoreFocus: false)
+    }
+
+    @Test func detailViewClearsHiddenImagePreviewAndReloadsCleanly() async throws {
+        _ = NSApplication.shared
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("thyra-preview-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let cg = try #require(IconCache.bitmap(px: 64, space: CGColorSpaceCreateDeviceRGB()) { ctx in
+            ctx.setFillColor(CGColor(red: 0.2, green: 0.6, blue: 0.9, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        })
+        let dest = try #require(CGImageDestinationCreateWithURL(tmp as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cg, nil)
+        #expect(CGImageDestinationFinalize(dest))
+
+        let view = DetailView(frame: NSRect(x: 0, y: 0, width: 260, height: 240))
+        view.style(Config.standard.appearance, font: .systemFont(ofSize: 14))
+        let detail = PanelDetail(id: "img-1", preview: .image(tmp, decrypt: nil),
+                                 information: [(label: "Size", value: "64×64", iconPath: nil)])
+        view.show(detail)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(!view.isHidden)
+
+        // Hiding and reclaiming idle memory clears hidden state; showing again works cleanly.
+        view.show(nil)
+        view.clearHidden()
+        #expect(view.isHidden)
+
+        view.show(detail)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(!view.isHidden)
+    }
+}
