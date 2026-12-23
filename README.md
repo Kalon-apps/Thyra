@@ -6,7 +6,7 @@ press `Return`. *Thyra* is Greek for door.
 - **Opens** apps, web addresses, saved links, system settings and files.
 - **Runs** commands: sleep, empty the Trash, screenshots, text from the screen, colour picker, emoji.
 - **Remembers** what you copied, encrypted on disk.
-- **Answers** sums, unit and currency conversions, and looks up words.
+- **Answers** sums and looks up words; with one switch also dates, units and currencies.
 - **Removes** apps together with the files they leave behind, after you have seen the list.
 - **Grows** with your own commands: one Lua file or one line of shell each.
 
