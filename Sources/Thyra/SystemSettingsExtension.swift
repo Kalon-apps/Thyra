@@ -28,6 +28,10 @@ final class SystemSettingsExtension: LauncherExtension {
         load()
     }
 
+    func panelDidClose() {
+        index?.releaseModeIndex()
+    }
+
     var commands: [Command] {
         [Command(id: "search", withText: { [unowned self] in host.show(mode, $0) }) { [unowned self] in host.present(mode, "") }]
     }

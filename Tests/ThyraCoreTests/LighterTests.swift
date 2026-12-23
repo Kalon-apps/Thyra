@@ -163,4 +163,16 @@ import Testing
         let onDisk = try Data(contentsOf: tmp)
         #expect(SymbolCatalog.NamedTable(mapped: onDisk, curatedHash: hash)?.count == recovered.count)
     }
+
+    @Test func systemSettingsLazyModeIndexMatchesAndRebuildsAfterRelease() {
+        let installed = SystemSettings.load(languages: ["en"])
+        guard !installed.isEmpty else { return }
+        let index = SystemSettings.Index(installed)
+        let rootBefore = index.rootSearch("display", limit: 5)
+        let modeFirst = index.search("night", limit: 20)
+        #expect(!modeFirst.isEmpty)
+        index.releaseModeIndex()
+        #expect(index.rootSearch("display", limit: 5) == rootBefore)
+        #expect(index.search("night", limit: 20) == modeFirst)
+    }
 }
