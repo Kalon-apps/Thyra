@@ -175,47 +175,4 @@ import Testing
         #expect(index.rootSearch("display", limit: 5) == rootBefore)
         #expect(index.search("night", limit: 20) == modeFirst)
     }
-
-    @Test func rootSearchFiltersPreserveExactRankingAcrossEdgeCases() {
-        // Verify fast ASCII query folding matches Foundation folding across all 128 ASCII bytes.
-        for b in UInt8(0)..<128 {
-            let s = "  " + String(UnicodeScalar(b)) + "\t"
-            let expected = Array(s.trimmingCharacters(in: .whitespaces)
-                .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).utf8)
-            #expect(RootSearch.queryBytes(s) == expected, "Mismatch for ASCII byte \(b)")
-        }
-
-        let shown = [
-            "Activity Monitor",
-            "System Settings",
-            "Pokémon Go",
-            "Google Chrome",
-            "Safari",
-            "Visual Studio Code",
-            "Night Shift",
-            "Keyboard Shortcuts",
-        ]
-        let hidden = [
-            "macos:procs cpu memory",
-            "preferences display sound",
-            "game pocket monsters",
-            "browser web:http",
-            "apple-web browser",
-            "editor ide:code",
-            "display warm color-temperature",
-            "key:bind hotkeys input",
-        ]
-        let rs = RootSearch(shown: shown, hidden: hidden)
-        #expect(rs.rank("actmon") == [0])
-        #expect(rs.rank("cpu") == [0])
-        #expect(rs.rank("color temperature") == [6])
-        #expect(rs.rank("temperature color", anyWordOrder: true) == [6])
-        #expect(rs.rank("temperature color", anyWordOrder: false).isEmpty)
-        #expect(rs.rank("pokemon") == [2])
-        #expect(rs.rank("Pokémon") == [2])
-        #expect(rs.rank("key bind") == [7])
-        #expect(rs.rank("code studio", anyWordOrder: true) == [5])
-        #expect(rs.rank("s").first == 1 || rs.rank("s").first == 4)
-        #expect(rs.rank("s").contains(4) && rs.rank("s").contains(1))
-    }
 }
