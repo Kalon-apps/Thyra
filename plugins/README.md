@@ -9,7 +9,7 @@ runtime, so built-ins work without a system Lua installation.
 | --- | --- | --- |
 | [macOS](macos/) | Process and port parsing and filtering, sleep timing, power events, Trash and caffeine actions | Refresh, PID verification, confirmations, Apple Events and power assertions |
 | [Downloads](downloads/) and [PDFs](pdf/) | File selection, deduplication and ordering | Filesystem access, media types, previews, Finder and Locator |
-| [Clipboard](clipboard/) and [Spotify](spotify/) | Keystroke planning, mood matching and playback commands | Grapheme boundaries, Escape, Accessibility and Automation |
+| [Clipboard](clipboard/) and [Spotify](spotify/) | Keystroke planning and playback commands | Grapheme boundaries, Escape, Accessibility and Automation |
 | [Wi-Fi](wifi/) and [Bluetooth](bluetooth/) | Device ranking, network selection and battery labels | Hardware access, passwords and connection requests |
 | [Words](words/) | Grouping synonyms and removing usage labels | Dictionary access and Unicode matching |
 | [Homebrew](brew/) | Command parsing, arguments, progress labels and completion text | Job lifetime, output capture and log views |
@@ -41,7 +41,7 @@ After pulling a change to the Lua submodule, run `git submodule update --init`.
 
 ## Personalizing a command
 
-A user override is a standalone [Lua command](../README.md#lua-plugins). It runs
+A user override is a standalone [Lua command](../docs/reference.md#lua-plugins). It runs
 only when invoked and replaces the whole command, including its panel. Use
 [the examples](../examples/lua/) for these scripts. The bundled modules above
 are internal to Raymarch and run during scans and searches.

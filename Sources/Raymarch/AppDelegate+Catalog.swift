@@ -99,20 +99,9 @@ extension AppDelegate {
                 found.removeAll { $0 == hit }
                 found.insert(hit, at: 0)
             }
-            // Use the existing catalog entry so disabled, buried and overridden commands
-            // obey the same rules as a hotkey. No model request until Return.
             rootExtra = []
-            var playback: PanelItem?
-            if SpotifyMix.playQuery(q) != nil, let i = catalog.indexByKey["command:" + SpotifyMix.command],
-               case .command(let command) = catalog.hits[i], command.withText != nil,
-               luaScripts[SpotifyMix.command] == nil {
-                rootExtra.insert(i)
-                playback = item(for: catalog.hits[i], key: catalog.keys[i], typed: q)
-                found.removeAll { $0 == i }
-            }
             rootFound = found
             var lead = activeExtensions.flatMap { $0.lead(for: q) }
-            if let playback { lead.insert(playback, at: 0) }
             let useAliases = config.search.linkAliases
             var first: String?
             if !blank, lead.isEmpty {

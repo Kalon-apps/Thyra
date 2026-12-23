@@ -79,7 +79,6 @@ public enum CommandDescriptions {
         "screenshot:ocr": "Copy the text in an area of the screen; text recognition, OCR, read text from an image",
 
         "spotify:play_pause": "Play or pause the music in Spotify; toggle playback",
-        "spotify:ai": "Use AI to play a playlist for a mood, activity or genre. Put on ambient music, jazz for dinner, or beats to focus.",
         "steam:games": "Search and start the installed Steam games; play a game",
         "rex:agents": "Show the AI coding agents running in Rex terminals",
         "herdr:agents": "Show the AI coding agents running in Herdr terminals",
