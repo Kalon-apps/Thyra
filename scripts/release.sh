@@ -8,6 +8,8 @@ set -eu
 cd "$(dirname "$0")/.."
 
 TAP=${TAP:-SylvanFranklin/homebrew-raymarch}
+# Named here because origin fetches from Tangled, so gh can't tell the repository from the remotes.
+REPO=${REPO:-SylvanFranklin/raymarch}
 [ -z "$(git status --porcelain)" ] || { echo "release: commit your changes first" >&2; exit 1; }
 [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)" ] || {
   echo "release: push the release commit to origin/main first" >&2
@@ -29,7 +31,7 @@ rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 
-gh release create "v$VERSION" "$ZIP" --target "$(git rev-parse HEAD)" --title "Raymarch $VERSION" \
+gh release create "v$VERSION" "$ZIP" -R "$REPO" --target "$(git rev-parse HEAD)" --title "Raymarch $VERSION" \
   --notes "brew tap sylvanfranklin/raymarch && brew trust sylvanfranklin/raymarch && brew install --cask raymarch"
 
 # Point the cask at the new release.
