@@ -1,4 +1,4 @@
---[[raymarch
+--[[thyra
 name = "Lua Activity"
 description = "Show running processes sorted by CPU usage to find busy apps and their process IDs."
 symbol = "cpu"

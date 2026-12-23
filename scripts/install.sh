@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds Raymarch.app, replaces the installed copy and restarts it. Safe to run repeatedly.
+# Builds Thyra.app, replaces the installed copy and restarts it. Safe to run repeatedly.
 #   scripts/install.sh            install to /Applications (or $INSTALL_DIR)
 set -eu
 cd "$(dirname "$0")/.."
 
-DEST="${INSTALL_DIR:-/Applications}/Raymarch.app"
+DEST="${INSTALL_DIR:-/Applications}/Thyra.app"
 
 # Stop here when the build fails: the installed copy stays in place and stays running.
 BUILT=$(scripts/bundle.sh .build/stage) || { echo "$BUILT" >&2; echo "install: the build failed; the installed copy is unchanged" >&2; exit 1; }
@@ -12,9 +12,9 @@ APP=$(echo "$BUILT" | tail -n 1)
 mkdir -p "$(dirname "$DEST")"
 
 # Quit the running copy (only the installed bundle, not one started with make run) and wait for it to exit.
-if pkill -f "$DEST/Contents/MacOS/raymarch"; then
+if pkill -f "$DEST/Contents/MacOS/thyra"; then
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    pgrep -f "$DEST/Contents/MacOS/raymarch" >/dev/null || break
+    pgrep -f "$DEST/Contents/MacOS/thyra" >/dev/null || break
     sleep 0.2
   done
 fi

@@ -1,4 +1,4 @@
---[[raymarch
+--[[thyra
 name = "Lua Ports"
 description = "Find which process is listening on a TCP port and see its process ID and address."
 symbol = "network"

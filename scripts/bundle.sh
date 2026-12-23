@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Raymarch.app from the release binary.
+# Builds Thyra.app from the release binary.
 #   scripts/bundle.sh [OUT_DIR]     (default: .build)
 # Signs with $SIGN_IDENTITY ("-" is ad hoc, "self" is the self-signed certificate), else the first
 # code-signing identity in the keychain, else the self-signed certificate.
@@ -11,16 +11,16 @@ set -eu
 cd "$(dirname "$0")/.."
 
 OUT=${1:-.build}
-APP="$OUT/Raymarch.app"
-BUNDLE_ID=${BUNDLE_ID:-dev.raymarch.Raymarch}
+APP="$OUT/Thyra.app"
+BUNDLE_ID=${BUNDLE_ID:-dev.thyra.Thyra}
 
 [ -f Vendor/Lua/onelua.c ] || git submodule update --init -- Vendor/Lua
-swift build -c release --product raymarch
-BIN="$(swift build -c release --show-bin-path)/raymarch"
+swift build -c release --product thyra
+BIN="$(swift build -c release --show-bin-path)/thyra"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/raymarch"
+cp "$BIN" "$APP/Contents/MacOS/thyra"
 cp assets/Unicode-LICENSE.txt assets/Lua-LICENSE.txt "$APP/Contents/Resources/"
 cp -R plugins "$APP/Contents/Resources/"
 # Standalone Lua for user commands on Macs without a package manager.
@@ -36,30 +36,30 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Raymarch</string>
-  <key>CFBundleDisplayName</key><string>Raymarch</string>
+  <key>CFBundleName</key><string>Thyra</string>
+  <key>CFBundleDisplayName</key><string>Thyra</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleExecutable</key><string>raymarch</string>
+  <key>CFBundleExecutable</key><string>thyra</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.$BUILD</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
-  <key>RaymarchCommit</key><string>$COMMIT</string>
+  <key>ThyraCommit</key><string>$COMMIT</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-  <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop, and has Finder empty the Trash for macos:empty_trash.</string>
-  <key>NSBluetoothAlwaysUsageDescription</key><string>Raymarch uses Bluetooth to list paired devices and connect or disconnect them.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Thyra controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop, and has Finder empty the Trash for macos:empty_trash.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Thyra uses Bluetooth to list paired devices and connect or disconnect them.</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSLocationUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
-  <key>NSLocationWhenInUseUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
+  <key>NSLocationUsageDescription</key><string>Thyra needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Thyra needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
 </dict>
 </plist>
 EOF
 
-SELF_NAME="Raymarch Self-Signed"
-KEYCHAIN=${SIGN_KEYCHAIN:-$HOME/Library/Keychains/raymarch-signing.keychain-db}
-KEYCHAIN_PASS=raymarch   # not a secret: the keychain holds only this certificate
+SELF_NAME="Thyra Self-Signed"
+KEYCHAIN=${SIGN_KEYCHAIN:-$HOME/Library/Keychains/thyra-signing.keychain-db}
+KEYCHAIN_PASS=thyra   # not a secret: the keychain holds only this certificate
 
 # Makes the self-signed certificate if it is not there, and unlocks its keychain.
 self_signed() {

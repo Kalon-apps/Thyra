@@ -1,8 +1,8 @@
 # Bundled Lua modules
 
 Each file is named after its command. For example, [macos/ports.lua](macos/ports.lua)
-implements the parser and filter for `macos:ports`. Raymarch packages this tree in
-`Raymarch.app/Contents/Resources/plugins`. The app uses its embedded Lua 5.4
+implements the parser and filter for `macos:ports`. Thyra packages this tree in
+`Thyra.app/Contents/Resources/plugins`. The app uses its embedded Lua 5.4
 runtime, so built-ins work without a system Lua installation.
 
 | Modules | Lua handles | Swift handles |
@@ -34,9 +34,9 @@ call, since each invocation gets a fresh state. Available libraries are base,
 math, string, table and utf8. Modules have no file, process or network API.
 Pass data as values and keep native actions in the adapter.
 
-Register a new ID in [LuaPlugin.swift](../Sources/RaymarchCore/LuaPlugin.swift),
+Register a new ID in [LuaPlugin.swift](../Sources/ThyraCore/LuaPlugin.swift),
 add its command and semantic description, and test its behavior in
-[RaymarchCoreTests](../Tests/RaymarchCoreTests/). Run `make test` and `make check`.
+[ThyraCoreTests](../Tests/ThyraCoreTests/). Run `make test` and `make check`.
 After pulling a change to the Lua submodule, run `git submodule update --init`.
 
 ## Personalizing a command
@@ -44,4 +44,4 @@ After pulling a change to the Lua submodule, run `git submodule update --init`.
 A user override is a standalone [Lua command](../docs/reference.md#lua-plugins). It runs
 only when invoked and replaces the whole command, including its panel. Use
 [the examples](../examples/lua/) for these scripts. The bundled modules above
-are internal to Raymarch and run during scans and searches.
+are internal to Thyra and run during scans and searches.

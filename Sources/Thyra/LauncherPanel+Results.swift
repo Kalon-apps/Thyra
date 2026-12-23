@@ -1,0 +1,267 @@
+import AppKit
+import ThyraCore
+
+extension LauncherPanel {
+    /// Places everything that moves when the results change: the footer, the menu and the window's height.
+    private func layoutContents(resultsHeight: CGFloat) {
+        let a = config.appearance
+        let typed = !query.isEmpty
+        if placeholder.isHidden != typed { placeholder.isHidden = typed }
+        // An expanded launcher keeps its full height so it doesn't jump while typing.
+        var height = config.search.expanded || (mode.showsDetail && mode.gridCellSize == nil) ? a.height
+            : headerHeight + resultsHeight + footerHeight
+        layoutMenu(height: height)
+        // A compact search can have one result but several actions. Keep the whole
+        // popup below the search field and give the space back when it closes.
+        if !config.search.expanded, !actionsMenuView.isHidden {
+            let extra = max(0, headerHeight + a.padding / 2 - actionsMenuView.frame.minY)
+            height += extra
+            actionsMenuView.frame.origin.y += extra
+        }
+        layoutFooter(height: height)
+
+        // Keep the top edge fixed while the panel grows and shrinks.
+        let top = frame.maxY
+        let target = NSRect(x: frame.minX, y: top - height, width: a.width, height: height)
+        if target != frame {
+            setFrame(target, display: true)
+            invalidateShadow()
+        }
+    }
+
+    func refresh() {
+        visibleIcons.beginFrame()
+        let a = config.appearance
+        if let grid = gridLayout {
+            refreshGrid(grid)
+            return
+        }
+        if !gridView.isHidden { gridView.isHidden = true }
+        // A long, continuous scroll would evict every title we want to reuse
+        // on the next edit. Rows already on screen still move without drawing.
+        style.cacheTitles = offset == 0
+        let shown = mode.showsDetail && mode.detailOnly ? 0 : visibleCount
+        let scale = backingScaleFactor, points = Self.iconPoints(config), space = pixelSpace
+        // One column for the kind labels, as wide as the widest one showing, so key caps line up.
+        var kindColumn: CGFloat = 0
+        var wanted: [RowContent] = []
+        wanted.reserveCapacity(shown)
+        let ownKindLimit = ((a.width - a.padding * 2) * 0.55).rounded()
+        for i in 0..<shown {
+            let item = results[offset + i]
+            var content = RowContent(title: item.title, keys: item.shortcut ?? [], aliases: item.aliases, busy: item.busy)
+            content.catalogItem = item.hotkeyTarget != nil
+            content.working = item.working
+            content.blockedAgent = item.blockedAgent
+            if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
+                content.badge = visibleIcons.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
+            }
+            if let kind = item.kind {
+                content.kind = kind.label
+                content.kindAccent = item.quit != nil && item.isRunning()
+                let width = min(style.kindWidth(kind.label), ownKindLimit)
+                if kind.standalone { content.kindWidth = width }
+                else { kindColumn = max(kindColumn, width) }
+            }
+            if !a.showIcons {
+                content.image = nil
+            } else if let path = item.iconPath {
+                content.image = visibleIcons.icon(for: path, points: points, scale: scale, space: space)
+            } else if let ready = item.image {
+                content.image = pixels(of: ready)
+            } else {
+                content.image = item.symbol.flatMap(symbolImage(_:))
+            }
+            wanted.append(content)
+        }
+        visibleIcons.load(in: space) { [weak self] in
+            guard let self, isVisible || mode.name == "apps" else { return }
+            refresh()
+        }
+        // Fill the shared column after looking up each result (and its action closures) just once.
+        for i in wanted.indices where wanted[i].kindWidth == 0 && !wanted[i].kind.isEmpty {
+            wanted[i].kindWidth = kindColumn
+        }
+        if (0..<shown).contains(where: { rows[$0].content != wanted[$0] || rows[$0].frame.width != listWidth }) { place(wanted) }
+        for (i, row) in rows.enumerated() where row.isHidden != (i >= shown) { row.isHidden = i >= shown }
+        let selectedRow = selected - offset
+        if selectedRow >= 0 && selectedRow < shown {
+            let frame = rows[selectedRow].frame
+            if selectionView.frame != frame { selectionView.frame = frame }
+            if selectionView.isHidden { selectionView.isHidden = false }
+        } else if !selectionView.isHidden {
+            selectionView.isHidden = true
+        }
+        layoutContents(resultsHeight: shown > 0 ? Double(shown) * a.rowHeight + a.padding : 0)
+        layoutDetail()
+    }
+
+    /// Inside the current page only the highlight, shortcuts and preview depend on selection.
+    /// A scroll, grid or overlay still needs a full layout.
+    func refreshSelection(from previous: PanelSelection) {
+        let i = selected - offset
+        guard previous.offset == offset, mode.gridCellSize == nil, !mode.detailOnly, overlay == .none,
+              rows.indices.contains(i), !rows[i].isHidden, !selectionView.isHidden else { return refresh() }
+        selectionView.frame = rows[i].frame
+        layoutFooter(height: frame.height)
+        if mode.showsDetail { layoutDetail() }
+    }
+
+    /// Puts the wanted contents on screen drawing as little as possible. A row already showing what a
+    /// slot wants is moved there as it is, so scrolling by a row, or typing a letter that keeps most of
+    /// the list, slides drawn rows about and draws only the new ones.
+    private func place(_ wanted: [RowContent]) {
+        var slots = [RowView?](repeating: nil, count: rows.count)
+        var taken = [Bool](repeating: false, count: rows.count)
+        for i in wanted.indices where rows[i].content == wanted[i] {
+            slots[i] = rows[i]
+            taken[i] = true
+        }
+        for i in wanted.indices where slots[i] == nil {
+            guard let j = rows.indices.first(where: { !taken[$0] && rows[$0].content == wanted[i] }) else { continue }
+            slots[i] = rows[j]
+            taken[j] = true
+        }
+        // Whatever is left is drawn afresh, on the rows nothing claimed.
+        var spare = rows.indices.lazy.filter { !taken[$0] }.makeIterator()
+        for i in slots.indices where slots[i] == nil {
+            guard let j = spare.next() else { break }
+            slots[i] = rows[j]
+            taken[j] = true
+        }
+        rows = slots.compactMap { $0 }
+        let a = config.appearance
+        for (i, row) in rows.enumerated() {
+            let y = headerHeight + Double(i) * a.rowHeight
+            if row.frame.minY != y { row.setFrameOrigin(NSPoint(x: a.padding, y: y)) }
+            if row.frame.width != listWidth { row.setFrameSize(NSSize(width: listWidth, height: a.rowHeight)) }
+            if i < wanted.count { row.show(wanted[i]) }
+        }
+    }
+
+    var visibleCount: Int { min(gridLayout?.capacity ?? rows.count, max(0, results.count - offset)) }
+
+    var gridLayout: PanelGrid? {
+        guard let cellSize = mode.gridCellSize?() else { return nil }
+        let a = config.appearance
+        return PanelGrid(width: max(1, a.width - 2 * a.padding),
+                         height: a.height - headerHeight - footerHeight - gridView.detailHeight,
+                         cellSize: cellSize * zoom)
+    }
+
+    private func refreshGrid(_ grid: PanelGrid) {
+        for row in rows where !row.isHidden { row.isHidden = true }
+        selectionView.isHidden = true
+        detailView.show(nil)
+
+        offset = grid.reveal(selected, offset: offset, count: results.count)
+        let shown = min(grid.capacity, max(0, results.count - offset))
+        let cells = (offset..<(offset + shown)).map { index in
+            let item = results[index]
+            return item.gridText ?? item.title
+        }
+        let item = selected < results.count ? results[selected] : nil
+        let height = Double(grid.rowCount(for: shown)) * grid.cellHeight + gridView.detailHeight
+        gridView.frame = NSRect(x: config.appearance.padding, y: headerHeight,
+                                width: grid.cellWidth * Double(grid.columns), height: height)
+        gridView.isHidden = false
+        gridView.show(cells, selected: item == nil ? nil : selected - offset,
+                      title: item?.title ?? "No results", detail: item?.gridDetail ?? "", layout: grid)
+        layoutContents(resultsHeight: height)
+    }
+
+    /// Width of the result rows: the whole panel, or the left part beside a detail pane.
+    private var listWidth: CGFloat {
+        let a = config.appearance
+        return mode.showsDetail ? (a.width * 0.4).rounded() : a.width - a.padding * 2
+    }
+
+    /// Shows the selected item's detail beside the list, in modes that have one.
+    private func layoutDetail() {
+        guard mode.showsDetail, overlay == .none || overlay == .actions else { detailView.show(nil); return }
+        let a = config.appearance
+        let x = mode.detailOnly ? 0 : a.padding * 1.5 + listWidth
+        let frame = NSRect(x: x, y: headerHeight, width: a.width - x, height: a.height - headerHeight - footerHeight)
+        if detailView.frame != frame { detailView.frame = frame; detailView.show(nil) }
+        detailView.show(selected < results.count ? results[selected].detail?() : nil)
+    }
+
+    /// How many rows fit below the search field within the configured height.
+    var rowCapacity: Int {
+        let a = config.appearance
+        return max(1, Int((a.height - headerHeight - footerHeight) / a.rowHeight))
+    }
+
+    /// Icon edge length in points, shared with the app delegate's preloading.
+    static func iconPoints(_ config: Config) -> CGFloat { config.appearance.rowHeight * 0.75 }
+
+    /// The color space rows are drawn in: the window's, so what they draw reaches the screen unconverted.
+    var pixelSpace: CGColorSpace { colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)! }
+
+    /// Thyra's own icon for "thyra", an SF Symbol if the text names one, otherwise the
+    /// text itself drawn centered. Either is drawn once
+    /// into pixels at the icon's size, so a row showing it copies them instead of filling the symbol's
+    /// outline again.
+    private func symbolImage(_ symbol: String) -> CGImage? {
+        if let cached = symbolCache[symbol] { return cached }
+        let size = Self.iconPoints(config)
+        let color = NSColor(config.appearance.symbols)
+        let source: NSImage
+        if symbol == "thyra" {
+            source = NSApp.applicationIconImage
+        } else if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
+            source = sf
+        } else {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont(descriptor: font.fontDescriptor, size: size * 0.75) ?? font, .foregroundColor: color,
+            ]
+            let text = NSAttributedString(string: symbol, attributes: attrs)
+            source = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+                let t = text.size()
+                text.draw(at: NSPoint(x: rect.midX - t.width / 2, y: rect.midY - t.height / 2))
+                return true
+            }
+        }
+        let image = rasterized(source, points: size)
+        symbolCache[symbol] = image
+        return image
+    }
+
+    /// A ready-made image as pixels; the image is kept with them so the same one is found again.
+    private func pixels(of image: NSImage) -> CGImage? {
+        if let hit = readyImages[ObjectIdentifier(image)] { return hit.pixels }
+        guard let made = rasterized(image, points: Self.iconPoints(config)) else { return nil }
+        if readyImages.count >= 256 { readyImages = [:] }
+        readyImages[ObjectIdentifier(image)] = (image, made)
+        return made
+    }
+
+    /// The image fitted to a square of `points`, keeping its proportions, as pixels for this window.
+    private func rasterized(_ source: NSImage, points: CGFloat) -> CGImage? {
+        let scale = backingScaleFactor, s = source.size
+        guard s.width > 0, s.height > 0 else { return nil }
+        return IconCache.bitmap(px: Int((points * scale).rounded()), space: pixelSpace) { ctx in
+            ctx.scaleBy(x: scale, y: scale)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let k = min(points / s.width, points / s.height)
+            source.draw(in: NSRect(x: (points - s.width * k) / 2, y: (points - s.height * k) / 2, width: s.width * k, height: s.height * k))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    /// Another screen has another scale and color space: what was drawn for the last one is made again.
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        style?.clearImages()
+        symbolCache = [:]
+        readyImages = [:]
+        if contentView != nil { refresh() }
+    }
+
+    func setPlaceholder() {
+        let text = mode.placeholder.isEmpty ? config.appearance.placeholder : mode.placeholder
+        if placeholder.stringValue != text { placeholder.stringValue = text }
+    }
+}
