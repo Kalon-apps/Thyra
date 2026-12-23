@@ -55,7 +55,9 @@ extension AppDelegate {
             // "script:lua:" that says only where the command is from.
             let ids = hits.map { hit -> String in
                 guard case .command(let c) = hit, c.title != c.id else { return "" }
-                return c.id.replacingOccurrences(of: "^script:(lua:)?", with: "", options: .regularExpression)
+                if c.id.hasPrefix("script:lua:") { return String(c.id.dropFirst("script:lua:".count)) }
+                if c.id.hasPrefix("script:") { return String(c.id.dropFirst("script:".count)) }
+                return c.id
             }
             let keys = hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
             var descriptions: [String: String] = [:]
@@ -98,9 +100,7 @@ extension AppDelegate {
     var appsMode: PanelMode {
         PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] typed in
             let (prefix, q) = config.prefixes.split(typed)
-            let results = rootResults(for: q, behind: prefix)
-            results.scope = catalog(at: Date()).scopes[prefix] ?? ""
-            return results
+            return rootResults(for: q, behind: prefix)
         }
     }
 
@@ -147,7 +147,7 @@ extension AppDelegate {
         if all, found.isEmpty, trail.isEmpty, fallbacks.isEmpty { trail = [.hint("Nothing to show here")] }
         let text = fallbacks.isEmpty || blank ? nil : q.trimmingCharacters(in: .whitespacesAndNewlines)
         let end = lead.count + found.count + trail.count
-        return PanelResults(count: end + fallbacks.count) { [unowned self] i in
+        let out = PanelResults(count: end + fallbacks.count) { [unowned self] i in
             if i < lead.count { return lead[i] }
             if i >= end {
                 let hit = fallbacks[i - end]
@@ -157,6 +157,8 @@ extension AppDelegate {
             let hit = found[i - lead.count]
             return row(catalog, hit)
         }
+        out.scope = catalog.scopes[prefix] ?? ""
+        return out
     }
 
     /// The row of a catalog hit, kept until the catalog is rebuilt. A command whose symbol shows its
