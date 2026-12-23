@@ -17,17 +17,14 @@ enum AgentRows {
     /// The most characters of an agent's folder on its row (search.agent_folder); 0 = all of it.
     static var folderLimit = 12
 
-    /// A self_modify agent shows in the self_modify color; a finished one shows in the finished_agent color and asks you to look.
     /// `dir`, where the agent runs, is on the right of the row, short (search.agent_folder); the row's color tells its status.
-    static func item(title: String, harness: String, status: String, dir: String, selfModify: Bool = false, finished: String? = nil,
+    static func item(title: String, harness: String, status: String, dir: String,
                      openInApp: (title: String, run: () -> Void), action: @escaping () -> Void) -> PanelItem {
-        var item = PanelItem(title: finished.map { "\($0) · look at it?" } ?? title,
-                             symbol: finished == nil ? symbol(status) : "bell.badge", image: HarnessLogo.image(for: harness),
+        var item = PanelItem(title: title,
+                             symbol: symbol(status), image: HarnessLogo.image(for: harness),
                              kind: dir.isEmpty ? nil : ItemKind(label: AgentTitle.shortFolder(dir, limit: folderLimit)), keepsOpen: true, action: action)
-        item.working = finished == nil && isWorking(status)
-        item.selfModify = selfModify
-        item.finishedAgent = finished != nil
-        item.blockedAgent = finished == nil && status == "blocked"
+        item.working = isWorking(status)
+        item.blockedAgent = status == "blocked"
         item.openInApp = openInApp
         return item
     }
@@ -61,10 +58,6 @@ struct AgentLabel: Equatable {
     let status: String
     /// Where it runs, for the message prompt: "message claude in <place>".
     let place: String
-    /// Started by ai:self_modify.
-    var selfModify = false
-    /// A self_modify agent's change, once it finished and until you open it.
-    var finished: String? = nil
 }
 
 /// The agents running in one app (Rex, Herdr) as the launcher shows them: rows of the root search or a
@@ -91,20 +84,12 @@ final class AgentList<Agent: Sendable & Equatable> {
         let show: (Agent) -> Void
         /// The work of reading the agent's terminal as text, run off the main thread; nil when it can't be read.
         let read: (Agent) -> (@Sendable () async -> String?)?
-        /// You opened the agent: a finished one stops leading the root search.
-        var opened: (Agent) -> Void = { _ in }
         /// Closes the agent's pane in its app; nil when the app can't.
         var close: ((Agent) -> Void)? = nil
-        /// The fetched agents with the ones the source knows before a fetch reports them: ones just started.
-        var merge: ([Agent]) -> [Agent] = { $0 }
-        /// An agent is starting: fetch every `quickInterval` until a fetch reports it.
-        var hurry: () -> Bool = { false }
     }
 
     /// Seconds between fetches while the launcher shows the agents.
     var interval = 2.0
-    /// The same while the source is in a hurry.
-    var quickInterval = 0.4
     /// Agents are rows of the root search instead of a list behind "<id>:agents".
     var inRoot = true
 
@@ -129,7 +114,7 @@ final class AgentList<Agent: Sendable & Equatable> {
         case failed(String)
     }
     private var state = State.loading
-    /// What the last fetch gave, before `Source.merge`; nil before one and after one that failed.
+    /// What the last fetch gave; nil before one and after one that failed.
     private var fetched: [Agent]?
     private var polling = false {
         didSet {
@@ -143,14 +128,6 @@ final class AgentList<Agent: Sendable & Equatable> {
     init(host: ExtensionHost, source: Source) {
         self.host = host
         self.source = source
-    }
-
-    /// The agents `Source.merge` adds changed (one was asked for, or Rex made its pane): they show at
-    /// once, before the next fetch.
-    func sourceChanged() {
-        let agents = source.merge(fetched ?? [])
-        if nextPoll != nil && source.hurry() { schedulePoll() }
-        if fetched != nil || !agents.isEmpty { update(agents) }
     }
 
     /// The task or its status can change independently of the terminal. When neither
@@ -223,7 +200,7 @@ final class AgentList<Agent: Sendable & Equatable> {
     }
 
     /// Agents in the root search, kept current while the launcher is open: the ones matching what is
-    /// typed, and before anything is typed, finished self_modify agents first, then the working ones.
+    /// typed, and before anything is typed, the working ones.
     func lead(for query: String) -> [PanelItem] {
         guard inRoot, !AgentRows.hidden else { return [] }
         let typed = !query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -245,8 +222,7 @@ final class AgentList<Agent: Sendable & Equatable> {
         else if !polling { polling = true; load() }
         guard case .loaded(let found) = state else { return [] }
         let shown = query.trimmingCharacters(in: .whitespaces).isEmpty
-            ? found.labels.indices.filter { found.labels[$0].finished != nil }
-                + found.labels.indices.filter { found.labels[$0].finished == nil && AgentRows.isWorking(found.labels[$0].status) }
+            ? found.labels.indices.filter { AgentRows.isWorking(found.labels[$0].status) }
             : found.index.rank(query)
         return shown.map { item(found, $0) }
     }
@@ -273,9 +249,8 @@ final class AgentList<Agent: Sendable & Equatable> {
 
     private func item(_ found: Loaded, _ i: Int) -> PanelItem {
         let agent = found.agents[i], label = found.labels[i]
-        var row = AgentRows.item(title: label.title, harness: label.app, status: label.status, dir: label.dir, selfModify: label.selfModify,
-                                 finished: label.finished, openInApp: openInApp(agent)) { [unowned self] in
-            source.opened(agent)
+        var row = AgentRows.item(title: label.title, harness: label.app, status: label.status, dir: label.dir,
+                                 openInApp: openInApp(agent)) { [unowned self] in
             polling = false
             host.present(messageMode(agent, label), "")
             watchOutput(agent)
@@ -338,20 +313,17 @@ final class AgentList<Agent: Sendable & Equatable> {
             guard let self else { return }
             loading = false
             fetched = agents
-            let shown = source.merge(agents ?? [])
-            update(agents == nil && shown.isEmpty ? nil : shown)
+            update(agents)
             schedulePoll()
         }
     }
 
-    /// Only one wakeup per poll, even after a quick close and reopen. A new pending
-    /// agent calls sourceChanged(), which can bring this deadline forward.
+    /// Only one wakeup per poll, even after a quick close and reopen.
     private func schedulePoll() {
         guard polling else { return }
         nextPoll?.cancel()
-        let delay = source.hurry() ? min(interval, quickInterval) : interval
-        nextPoll = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
+        nextPoll = Task { [weak self, interval] in
+            try? await Task.sleep(for: .seconds(interval))
             guard !Task.isCancelled, let self, polling else { return }
             nextPoll = nil
             load()

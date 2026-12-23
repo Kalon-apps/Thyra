@@ -6,9 +6,6 @@ import RaymarchCore
 @MainActor
 struct PanelPrompt {
     let host: ExtensionHost
-    var namespace: String? = nil
-    private var promptName: String { namespace.map { $0 + "-prompt" } ?? Self.modeName }
-    private var fileName: String { namespace.map { $0 + "-prompt-file" } ?? Self.fileModeName }
     static let modeName = "prompt", fileModeName = "prompt-file"
 
     enum Field {
@@ -38,7 +35,7 @@ struct PanelPrompt {
 
     func confirm(_ title: String, button: String, symbol: String, cancel: (() -> Void)? = nil,
                  done: @escaping () -> Void) {
-        host.show(PanelMode(name: promptName, placeholder: "confirm") { _ in
+        host.show(PanelMode(name: Self.modeName, placeholder: "confirm") { _ in
             PanelResults([PanelItem(title: title, symbol: symbol,
                                     kind: ItemKind(label: button, standalone: true), keepsOpen: true, action: done)])
         } onClose: {
@@ -64,7 +61,7 @@ struct PanelPrompt {
         let field = fields[values.count], last = values.count == fields.count - 1
         let host = host
         let heading = fields.count > 1 ? "\(title): \(field.name) (\(values.count + 1) of \(fields.count))" : title
-        var mode = PanelMode(name: promptName, placeholder: field.name.lowercased()) { q in
+        var mode = PanelMode(name: Self.modeName, placeholder: field.name.lowercased()) { q in
             let missing = field.isSecret && q.isEmpty
             let label = missing ? "Type the \(field.name.lowercased())" : last ? button : "Next"
             let main = PanelItem(title: heading, symbol: symbol, kind: ItemKind(label: label, standalone: true), keepsOpen: true) {
@@ -151,7 +148,7 @@ struct PanelPrompt {
                 return k < shown.count ? row(shown[k].found, isFolder: shown[k].isFolder) : help[k - shown.count]
             }
         }
-        let mode = PanelMode(name: fileName, placeholder: types.isEmpty ? "file in ~/Downloads, or a path" : "\(kinds) file") { typed in
+        let mode = PanelMode(name: Self.fileModeName, placeholder: types.isEmpty ? "file in ~/Downloads, or a path" : "\(kinds) file") { typed in
             // With no kinds there is nothing to ask Spotlight for: plain text narrows the Downloads folder.
             let q = types.isEmpty && !typed.hasPrefix("/") && !typed.hasPrefix("~") ? "~/Downloads/" + typed : typed
             if q.hasPrefix("/") || q.hasPrefix("~") {
@@ -188,7 +185,7 @@ struct PanelPrompt {
         if !types.isEmpty {
             Task {
                 listing.found = await Task.detached(priority: .userInitiated) { Self.find(types) }.value
-                host.refresh(fileName)
+                host.refresh(Self.fileModeName)
             }
         }
         return mode

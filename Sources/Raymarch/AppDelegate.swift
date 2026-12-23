@@ -56,7 +56,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = RunningApps.shared // start tracking running apps before the first open
-        BusyMarker.set(false) // left by a copy that didn't exit cleanly
         reloadConfig()
         do { usage = try UsageStats.load(from: UsageStats.storeURL) }
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
@@ -129,10 +128,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return previous
         }),
         dictionary,
-        KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost), SpotifyExtension(),
+        KeePassXCExtension(host: extensionHost), SpotifyExtension(),
         pdf, FilesExtension(host: extensionHost, actions: { [unowned self] in taildrop.actions(for: $0) }) { [unowned self] in pdf.open($0) },
         RexExtension(host: extensionHost), taildrop,
-        AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
+        AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
         BluetoothExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), AskExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
@@ -143,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var uninstallOn: Bool { activeExtensions.contains { $0 === uninstaller } }
     /// Kept by name for the Uninstall action of an app's row, and for --uninstall.
     lazy var uninstaller = UninstallExtension(host: extensionHost)
-    /// Kept by name for --pick-icon.
+    /// Kept by name for --usage.
     lazy var raymarch: RaymarchExtension = {
         let r = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
         r.extensionCommands = { [unowned self] id in
@@ -198,10 +197,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names, c.descriptions) },
             uses: { [unowned self] in usage.count($0) },
             catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) },
-            clearSecrets: { [unowned self] in
-                guard let panel, panel.mode.name.hasPrefix("passwords") else { return }
-                panel.clearSensitiveState(replacingWith: appsMode)
-            },
             appearance: { [unowned self] in config.appearance })
     }()
     var activeExtensions: [LauncherExtension] = [] {

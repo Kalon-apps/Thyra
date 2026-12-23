@@ -3,7 +3,7 @@
 #   scripts/bundle.sh [OUT_DIR]     (default: .build)
 # Signs with $SIGN_IDENTITY ("-" is ad hoc, "self" is the self-signed certificate), else the first
 # code-signing identity in the keychain, else the self-signed certificate.
-# macOS ties permissions (Microphone, Accessibility) to the signature. An ad hoc signature changes with
+# macOS ties permissions (Accessibility, Screen Recording) to the signature. An ad hoc signature changes with
 # each build, so each install loses them. A certificate keeps them across updates.
 # The self-signed certificate is made on first use, in its own keychain ($SIGN_KEYCHAIN). It holds no
 # personal data. If that keychain is lost, the next build makes a new one and macOS asks one more time.
@@ -27,11 +27,7 @@ cp -R plugins "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Helpers"
 xcrun clang -O2 -mmacosx-version-min=13.0 -DLUA_USE_POSIX Vendor/Lua/onelua.c -o "$APP/Contents/Helpers/lua"
 
-# Draw the icon described by [icon] in the user's config.
-ICONSET=$(mktemp -d)/AppIcon.iconset
-"$BIN" --iconset "$ICONSET"
-iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" "$ICONSET"
-rm -rf "$(dirname "$ICONSET")"
+cp assets/AppIcon.icns "$APP/Contents/Resources/"
 
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -57,7 +53,6 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocationUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Raymarch records the microphone for the transcribe commands.</string>
 </dict>
 </plist>
 EOF

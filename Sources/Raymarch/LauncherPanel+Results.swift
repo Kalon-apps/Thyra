@@ -52,8 +52,6 @@ extension LauncherPanel {
             var content = RowContent(title: item.title, keys: item.shortcut ?? [], aliases: item.aliases, busy: item.busy)
             content.catalogItem = item.hotkeyTarget != nil
             content.working = item.working
-            content.selfModify = item.selfModify
-            content.finishedAgent = item.finishedAgent
             content.blockedAgent = item.blockedAgent
             if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
                 content.badge = visibleIcons.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
@@ -200,7 +198,7 @@ extension LauncherPanel {
     /// The color space rows are drawn in: the window's, so what they draw reaches the screen unconverted.
     var pixelSpace: CGColorSpace { colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)! }
 
-    /// Raymarch's own logo (`[icon]`) for "raymarch", an SF Symbol if the text names one, otherwise the
+    /// Raymarch's own icon for "raymarch", an SF Symbol if the text names one, otherwise the
     /// text itself drawn centered. Either is drawn once
     /// into pixels at the icon's size, so a row showing it copies them instead of filling the symbol's
     /// outline again.
@@ -210,7 +208,7 @@ extension LauncherPanel {
         let color = NSColor(config.appearance.symbols)
         let source: NSImage
         if symbol == "raymarch" {
-            source = NSImage(cgImage: AppIcon.image(config.icon, pixels: 256), size: NSSize(width: size, height: size))
+            source = NSApp.applicationIconImage
         } else if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {

@@ -26,7 +26,6 @@ import Testing
         let s = try SettingsCatalog.list(user: "")
         func find(_ p: String) throws -> Setting { try #require(s.first { $0.path == p }) }
         #expect(try find("appearance.actions_menu").choices == ["left", "right"])
-        #expect(try find("icon.style").choices?.contains("eye_dark") == true)
         #expect(try find("search.paths").items?.contains("~/Applications") == true)
         #expect(try find("appearance.accent").isColor && find("appearance.symbols").isColor)
         #expect(try !find("appearance.font").isColor)

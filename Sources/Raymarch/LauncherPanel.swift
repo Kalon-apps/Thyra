@@ -90,8 +90,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Drawn behind the empty field instead of its own placeholder, which AppKit lays out with the
     /// default font's line metrics and so clips the top of larger fonts.
     let placeholder = NSTextField(labelWithString: "")
-    /// At the right of the search bar with appearance.eye on.
-    let eye = EyeView()
     var rows: [RowView] = []
     var style: RowStyle!
     /// Sits behind the selected row. Moving the selection moves this and draws nothing.

@@ -45,17 +45,6 @@ final class DetailView: FlippedView {
         [divider, text, terminal, image, heading].forEach(addSubview)
     }
 
-    func clearSensitiveState() {
-        shown = nil
-        text.stringValue = ""
-        terminal.stringValue = ""
-        termLines = []
-        termGroup = nil
-        image.image = nil
-        for row in rows { row.label.stringValue = ""; row.value.stringValue = ""; row.icon.image = nil }
-        isHidden = true
-    }
-
     func show(_ detail: PanelDetail?) {
         guard detail?.id != shown || detail == nil else { return }
         shown = detail?.id

@@ -77,15 +77,11 @@ struct RowContent: Equatable {
     var busy = false
     /// Title in the working color after a turning ring.
     var working = false
-    /// Title, and ring while working, in the self_modify color.
-    var selfModify = false
-    /// Title in the finished_agent color.
-    var finishedAgent = false
     /// Title in the blocked_agent color.
     var blockedAgent = false
 
     static func == (a: RowContent, b: RowContent) -> Bool {
-        a.image === b.image && a.working == b.working && a.selfModify == b.selfModify && a.finishedAgent == b.finishedAgent && a.blockedAgent == b.blockedAgent && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
+        a.image === b.image && a.working == b.working && a.blockedAgent == b.blockedAgent && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
             && a.catalogItem == b.catalogItem && a.title == b.title && a.kind == b.kind && a.keys == b.keys && a.aliases == b.aliases
     }
 }
@@ -131,10 +127,10 @@ private final class RowPixels<Key: Hashable> {
 final class RowStyle {
     let rowHeight: CGFloat, pad: CGFloat, iconSize: CGFloat
     let lines = LineCache()
-    let title: Int, kind: Int, kindAccent: Int, working: Int, selfModify: Int, finished: Int, blocked: Int, alias: Int
+    let title: Int, kind: Int, kindAccent: Int, working: Int, blocked: Int, alias: Int
     /// The fill of an alias box, and its height.
     let aliasFill: CGColor, aliasHeight: CGFloat, aliasBaseline: CGFloat
-    let workingColor: CGColor, selfModifyColor: CGColor
+    let workingColor: CGColor
     /// Side of the working ring, the size Herdr draws it beside its text.
     let ringSize: CGFloat
     /// Where each text's baseline sits below the top of the row.
@@ -196,9 +192,6 @@ final class RowStyle {
         kindAccent = lines.addStyle(font: kindFont, color: NSColor(a.accent))
         working = lines.addStyle(font: font, color: NSColor(a.working))
         workingColor = NSColor(a.working).cgColor
-        selfModify = lines.addStyle(font: font, color: NSColor(a.selfModify))
-        selfModifyColor = NSColor(a.selfModify).cgColor
-        finished = lines.addStyle(font: font, color: NSColor(a.finishedAgent))
         blocked = lines.addStyle(font: font, color: NSColor(a.blockedAgent))
         alias = lines.addStyle(font: keyFont, color: NSColor(a.dimmed))
         aliasFill = NSColor(a.dimmed).withAlphaComponent(0.18).cgColor
@@ -244,8 +237,6 @@ final class RowView: NSView {
     private var spinner: NSProgressIndicator?
     /// The working ring, turning while `content.working`.
     private var ring: CALayer?
-    /// Whether `ring` is in the self_modify color.
-    private var ringSelfModify = false
     /// How many rows have been drawn since launch, for --bench.
     nonisolated(unsafe) static var draws = 0
 
@@ -355,7 +346,7 @@ final class RowView: NSView {
         let room = max(0, titleRight - l.titleX - 4)
         let aliasRoom = c.aliases.isEmpty ? 0 : min(style.aliasesWidth(c.aliases), room * 2 / 3)
         // A label keeps 2pt clear on each side of its text.
-        let title = style.lines.line(c.title, style: c.finishedAgent ? style.finished : c.blockedAgent ? style.blocked : c.selfModify ? style.selfModify : c.working ? style.working : style.title, fitting: room - aliasRoom)
+        let title = style.lines.line(c.title, style: c.blockedAgent ? style.blocked : c.working ? style.working : style.title, fitting: room - aliasRoom)
         l.title = title.line
         l.aliasX = l.titleX + 2 + title.width
         let leftEnd = l.titleX + title.width + aliasRoom
@@ -410,7 +401,7 @@ final class RowView: NSView {
 
     /// Herdr's working spinner: a faint ring with a bright quarter of it, turning once every 900 ms.
     private func placeRing(_ l: Layout) {
-        if ring != nil && (!content.working || ringSelfModify != content.selfModify) {
+        if ring != nil && !content.working {
             ring?.removeFromSuperlayer()
             ring = nil
         }
@@ -424,8 +415,7 @@ final class RowView: NSView {
         let made = CALayer()
         made.actions = ["position": NSNull(), "bounds": NSNull()]
         made.frame = frame
-        ringSelfModify = content.selfModify
-        let color = content.selfModify ? style.selfModifyColor : style.workingColor
+        let color = style.workingColor
         // The artwork is Herdr's 24-point spinner.svg, scaled to the ring's size.
         let k = s / 24, center = CGPoint(x: s / 2, y: s / 2), radius = 9.4 * k
         func stroke(_ path: CGPath, alpha: CGFloat) -> CAShapeLayer {

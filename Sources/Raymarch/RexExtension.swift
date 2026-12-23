@@ -18,15 +18,7 @@ final class RexExtension: LauncherExtension {
         missing: "Rex's command-line tool wasn't found; set extensions.rex.cli", stopped: "Rex isn't running",
         // What the agent is doing, from the title it gave its terminal, and where.
         label: { a in
-            var l = AgentLabel(title: a.title ?? a.app, dir: a.cwd.map { AgentRows.folder($0) } ?? a.terminal.sessionLabel, app: a.app, status: a.state, place: a.terminal.sessionLabel)
-            // One just asked for has its task as its title, and its color from the first moment.
-            if let p = SelfModifyWatch.shared.pending(pane: a.terminal.blockID) {
-                l.selfModify = !p.home
-            } else if let run = SelfModifyWatch.shared.runs.run(a.terminal.blockID) {
-                l.selfModify = run.kind == nil
-                if run.finished { l.finished = run.task }
-            }
-            return l
+            AgentLabel(title: a.title ?? a.app, dir: a.cwd.map { AgentRows.folder($0) } ?? a.terminal.sessionLabel, app: a.app, status: a.state, place: a.terminal.sessionLabel)
         },
         fetch: { [unowned self] in
             guard let cli else { return nil }
@@ -40,19 +32,7 @@ final class RexExtension: LauncherExtension {
             let colors = colors
             return { await Self.output(cli, a.terminal, colors: colors) }
         },
-        opened: { SelfModifyWatch.shared.opened($0.terminal.blockID) },
-        close: { [unowned self] in
-            close($0.terminal)
-            SelfModifyWatch.shared.dropPending(pane: $0.terminal.blockID)
-        },
-        // Agents asked for and not at work yet come first, in place of what Rex says about their panes so far.
-        merge: { fetched in
-            let w = SelfModifyWatch.shared
-            w.prunePending(Swift.Dictionary(fetched.map { ($0.terminal.blockID, $0.state) }, uniquingKeysWith: { a, _ in a }))
-            let starting = w.pending.map(\.agent), panes = Set(starting.map(\.terminal.blockID))
-            return starting + fetched.filter { !panes.contains($0.terminal.blockID) }
-        },
-        hurry: { !SelfModifyWatch.shared.pending.isEmpty }))
+        close: { [unowned self] in close($0.terminal) }))
 
     init(host: ExtensionHost) { self.host = host }
 
@@ -60,26 +40,12 @@ final class RexExtension: LauncherExtension {
         known = Set(try s.strings("agents").map { $0.lowercased() })
         cliSetting = try s.path("cli")
         list.interval = max(0.5, try s.double("refresh"))
-        list.quickInterval = max(0.1, try s.double("starting_refresh"))
-        SelfModifyWatch.shared.pendingChanged = { [unowned self] in list.sourceChanged() }
         list.inRoot = try s.bool("in_root")
         colors = try s.bool("colors")
-        SelfModifyWatch.shared.show = { [unowned self] in host.root("") }
-        SelfModifyWatch.shared.showAgent = { [unowned self] in show($0.terminal) }
-        SelfModifyWatch.shared.fetch = { [unowned self] in
-            guard let cli else { return nil }
-            let known = known
-            return { await Self.agents(cli, known: known, only: $0) }
-        }
     }
 
     func panelDidClose() { list.stop() }
-    func disable() {
-        list.stop()
-        SelfModifyWatch.shared.fetch = nil
-        SelfModifyWatch.shared.showAgent = nil
-        SelfModifyWatch.shared.pendingChanged = {}
-    }
+    func disable() { list.stop() }
     var commands: [Command] { list.commands }
     func lead(for query: String) -> [PanelItem] { list.lead(for: query) }
     func last(for query: String) -> [PanelItem] { list.last(for: query) }
@@ -137,16 +103,15 @@ final class RexExtension: LauncherExtension {
 
     // MARK: Talking to Rex
 
-    /// Every session's terminals, then each terminal's status and processes, all at once. With `only`,
-    /// the terminals in those panes and no others: three calls to Rex less for each one left out.
-    nonisolated private static func agents(_ cli: String, known: Set<String>, only: Set<String>? = nil) async -> [RexAgents.Agent]? {
+    /// Every session's terminals, then each terminal's status and processes, all at once.
+    nonisolated private static func agents(_ cli: String, known: Set<String>) async -> [RexAgents.Agent]? {
         let list = await rex(cli, "list")
         guard list.ok else { return nil }
         let sessions = RexAgents.sessions(list: list.data)
         let terminals = await withTaskGroup(of: [RexAgents.Terminal].self) { group in
             for s in sessions { group.addTask { RexAgents.terminals(view: await rex(cli, "view", ["session": s]).data) } }
             return await group.reduce(into: []) { $0 += $1 }
-        }.filter { only?.contains($0.blockID) ?? true }
+        }
         let found = await withTaskGroup(of: RexAgents.Agent?.self) { group in
             for t in terminals {
                 group.addTask {
@@ -195,13 +160,6 @@ final class RexExtension: LauncherExtension {
     nonisolated private static func appClient(_ cli: String) async -> String? {
         let clients = await rex(cli, "clients")
         return RexAgents.appClient(clients.data)
-    }
-
-    /// Mutes the tab of a window in the Rex app: no sound and no notification from Rex for it.
-    nonisolated static func mute(_ cli: String, window: String) async {
-        guard let app = await appClient(cli) else { return }
-        let r = await rex(cli, "mute", ["app": app, "window": window])
-        if !r.ok { NSLog("raymarch: rex: tab not muted") }
     }
 
     /// Brings Rex forward on the agent's session, tab and pane.

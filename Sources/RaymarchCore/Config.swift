@@ -36,7 +36,6 @@ public struct Config {
     public var appearance: Appearance
     public var keybinds: Keybinds
     public var colorPicker: ColorPicker
-    public var icon: Icon
     public var macosRefresh: Double
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
@@ -128,8 +127,6 @@ public struct Config {
         }
         let accent = try color("accent")
         let symbols = try get("appearance", "symbols", \.string)
-        let eyeRecording = try get("appearance", "eye_recording", \.string)
-        let eyeSending = try get("appearance", "eye_sending", \.string)
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
@@ -157,8 +154,6 @@ public struct Config {
             accent: accent,
             symbols: symbols.isEmpty ? accent : try RGBA(hex: symbols),
             working: try color("working"),
-            selfModify: try color("self_modify"),
-            finishedAgent: try color("finished_agent"),
             blockedAgent: try color("blocked_agent"),
             selection: try color("selection"),
             border: try color("border"),
@@ -166,9 +161,6 @@ public struct Config {
             cornerRadius: try num("corner_radius"),
             glass: try get("appearance", "glass", \.bool),
             showIcons: try get("appearance", "show_icons", \.bool),
-            eye: try get("appearance", "eye", \.bool),
-            eyeRecording: eyeRecording.isEmpty ? nil : try RGBA(hex: eyeRecording),
-            eyeSending: eyeSending.isEmpty ? nil : try RGBA(hex: eyeSending),
             footer: try get("appearance", "footer", \.bool),
             terminalFit: try get("appearance", "terminal_fit", \.bool),
             actionsMenu: try { () throws -> String in
@@ -223,11 +215,6 @@ public struct Config {
             maxItems: max(1, try get("color_picker", "max_items", \.int)),
             placeholder: try get("color_picker", "placeholder", \.string)
         )
-        let iconStyle = try get("icon", "style", \.string)
-        guard let style = Icon.Style(rawValue: iconStyle.lowercased()) else {
-            throw ConfigError("icon.style must be one of \(Icon.Style.allCases.map(\.rawValue).joined(separator: ", ")), not '\(iconStyle)'")
-        }
-        icon = Icon(style: style)
         func stringTable(_ section: String, _ key: String) throws -> [String: String] {
             try get(section, key) { v -> [String: String]? in
                 guard let t = v.table else { return nil }

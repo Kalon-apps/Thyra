@@ -79,11 +79,11 @@ import Testing
         #expect(Fuzzy.score("restart", "macos:restart") == 2000)
         #expect(Fuzzy.score("spot play", "spotify:play_pause") != nil)
         // Words that don't match in their order match in any order, below every other match.
-        #expect(Fuzzy.score("import p", "passwords:import") == 201)
+        #expect(Fuzzy.score("import p", "photos:import") == 201)
         #expect(Fuzzy.score("import p", "pdf:open") == nil)
-        #expect(Fuzzy.score(characters: "import p", "passwords:import") == 201)
-        #expect(Fuzzy.rank("import p", ["passwords:import", "Import Photos"], limit: 5) { $0 } == ["Import Photos", "passwords:import"])
-        #expect(SearchIndex(names: ["pdf:open", "passwords:import"]).rank("import p") == [1])
+        #expect(Fuzzy.score(characters: "import p", "photos:import") == 201)
+        #expect(Fuzzy.rank("import p", ["photos:import", "Import Photos"], limit: 5) { $0 } == ["Import Photos", "photos:import"])
+        #expect(SearchIndex(names: ["pdf:open", "photos:import"]).rank("import p") == [1])
         #expect(Fuzzy.rank("raymarch restart", ["Raymarch", "raymarch:restart", "macos:restart"], limit: 5) { $0 } == ["raymarch:restart"])
         #expect(AppIndex.search("s", in: apps, limit: 3).map(\.name) == ["Slack", "Safari", "System Settings"])
         #expect(AppIndex.search("set", in: apps, limit: 1).first?.name == "System Settings")
@@ -159,9 +159,9 @@ import Testing
 
     @Test func launcherHotkeys() throws {
         #expect(Config.standard.launcherHotkeys.isEmpty)
-        let c = try Config.parse("[hotkeys.launcher]\n\"ai:self_modify\" = \"cmd+s\"")
-        #expect(c.launcherHotkeys["ai:self_modify"]?.modifiers == [.command])
-        #expect(c.commandHotkeys["ai:self_modify"] == nil)
+        let c = try Config.parse("[hotkeys.launcher]\n\"words:dictionary\" = \"cmd+s\"")
+        #expect(c.launcherHotkeys["words:dictionary"]?.modifiers == [.command])
+        #expect(c.commandHotkeys["words:dictionary"] == nil)
     }
 }
 

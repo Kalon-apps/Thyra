@@ -93,7 +93,7 @@ public enum Fuzzy {
     /// Higher is better; nil means no match. Prefix > word start > substring > subsequence > words in
     /// any order. A space in the query also matches a separator (: - _ . /), so "raymarch restart" finds
     /// "raymarch:restart", and the subsequence step skips the query's spaces. With `anyWordOrder`,
-    /// "import p" finds "passwords:import": 1 to 301, a tenth of the worst word's score.
+    /// "import p" finds "photos:import": 1 to 301, a tenth of the worst word's score.
     public static func score(_ query: String, _ candidate: String) -> Int? {
         score(lowercased: query.lowercased(), candidate.lowercased())
     }

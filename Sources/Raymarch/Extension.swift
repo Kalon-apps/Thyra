@@ -105,8 +105,6 @@ struct ExtensionHost {
     /// The root search's own rows for these keys, in this order, `limit` at most. A key that the search
     /// under way already lists by name, or that is not in the catalog, gets no row.
     let catalogRows: (_ keys: [String], _ limit: Int) -> [PanelItem]
-    /// Discard password/prompt rows and previews without bringing a hidden launcher forward.
-    let clearSecrets: () -> Void
     /// The launcher's look under [appearance], for an extension that draws outside the launcher.
     let appearance: () -> Config.Appearance
 }

@@ -141,7 +141,6 @@ public enum SettingsCatalog {
     static let choices: [String: [String]] = [
         "appearance.actions_menu": ["left", "right"],
         "color_picker.format": ColorFormat.allCases.map(\.rawValue),
-        "icon.style": Config.Icon.Style.allCases.map(\.rawValue),
     ]
 
     /// A value as shown in a list: text without its quotes ("(empty)" for none), a list of text as

@@ -4,16 +4,11 @@ TESTFLAGS := -Xswiftc -F -Xswiftc $(FW) -Xlinker -F -Xlinker $(FW) -Xlinker -rpa
 	-Xlinker -rpath -Xlinker $(FW)/../usr/lib \
 	-Xswiftc -plugin-path -Xswiftc $(shell xcode-select -p)/usr/lib/swift/host/plugins/testing
 
-SUBMODULES := Vendor/Lua
-ifneq ($(wildcard extensions/transcribe/.git),)
-SUBMODULES += extensions/transcribe
-endif
-
-.PHONY: build setup run test bench check app install watch uninstall release
+.PHONY: build setup run test bench check app install icon watch uninstall
 build:
 	swift build -c release
 setup:      # check out the pinned Lua source
-	git submodule update --init -- $(SUBMODULES)
+	git submodule update --init -- Vendor/Lua
 run:
 	swift run -c release raymarch
 test:
@@ -24,12 +19,13 @@ check:
 	swift run raymarch --check
 app:        # build .build/Raymarch.app
 	scripts/bundle.sh
-install:    # build, replace ~/Applications/Raymarch.app and restart it
+install:    # build, replace /Applications/Raymarch.app and restart it
 	scripts/install.sh
-release:    # publish a GitHub release and update the Homebrew tap (sylvanfranklin/raymarch)
-	scripts/release.sh
+icon:       # draw assets/AppIcon.icns again
+	swift scripts/draw-icon.swift .build/AppIcon.iconset
+	iconutil -c icns -o assets/AppIcon.icns .build/AppIcon.iconset
 watch:      # reinstall on every source change
 	scripts/watch.sh
 uninstall:
-	-pkill -f "$(HOME)/Applications/Raymarch.app/Contents/MacOS/raymarch"
-	rm -rf "$(HOME)/Applications/Raymarch.app"
+	-pkill -f "/Applications/Raymarch.app/Contents/MacOS/raymarch"
+	rm -rf "/Applications/Raymarch.app"

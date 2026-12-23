@@ -42,10 +42,6 @@ extension Config {
         public var symbols: RGBA
         /// Title and spinner of an agent that is working, as Herdr shows one.
         public var working: RGBA
-        /// Title and spinner of an agent ai:self_modify started.
-        public var selfModify: RGBA
-        /// Title of a finished agent (self_modify) leading the root search until opened.
-        public var finishedAgent: RGBA
         /// Title of an agent that is blocked: it waits for you.
         public var blockedAgent: RGBA
         public var selection: RGBA
@@ -55,12 +51,6 @@ extension Config {
         /// Liquid glass behind the window, tinted with background; NSVisualEffectView blur before macOS 26.
         public var glass: Bool
         public var showIcons: Bool
-        /// An eye at the right of the search bar, in the dimmed color; its iris and pupil follow the mouse pointer.
-        public var eye: Bool
-        /// The pupil's color while transcribe records and transcribes; it glows in it. nil = no change.
-        public var eyeRecording: RGBA?
-        /// The same for transcribe:record_send; the pupil goes from one color to the other gently. nil = eyeRecording.
-        public var eyeSending: RGBA?
         /// The bar along the bottom showing the actions shortcut and messages.
         public var footer: Bool
         /// An agent's terminal preview scales its text so the widest line fills the preview, up to fontSize.
@@ -126,13 +116,5 @@ extension Config {
         public var format: ColorFormat
         public var maxItems: Int
         public var placeholder: String
-    }
-
-    /// The app icon, a picture (assets/icons) put into the bundle when it is built.
-    public struct Icon: Equatable {
-        public enum Style: String, CaseIterable {
-            case eyeLight = "eye_light", eyeGreen = "eye_green", eyeDark = "eye_dark"
-        }
-        public var style: Style
     }
 }

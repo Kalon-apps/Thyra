@@ -4,23 +4,13 @@ import RaymarchCore
 extension AppDelegate {
     // MARK: Modes
 
-    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps, and
-    /// `--pick-icon` the icon styles.
+    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps.
     var startMode: PanelMode {
-        if CommandLine.arguments.contains("--pick-icon") { return raymarch.iconMode }
         // For looking at the views that ask a question in the launcher, and at raymarch:usage.
         if CommandLine.arguments.contains("--usage") { return raymarch.usageMode }
         if let i = CommandLine.arguments.firstIndex(of: "--uninstall") {
             let next = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : ""
             if next.hasSuffix(".app") { return uninstaller.reviewMode(forAppAt: next) }
-        }
-        if CommandLine.arguments.contains("--prompt") {
-            return PanelPrompt(host: extensionHost).stepMode("Unlock the vault", "Raymarch keeps the vault's key in your keychain. This is asked once.",
-                                                             [.secret("Master password")], "Unlock")
-        }
-        if CommandLine.arguments.contains("--prompt-file") {
-            return PanelPrompt(host: extensionHost).fileMode("Choose the Passwords export", "In Passwords: File › Export All Passwords to File.",
-                                                             types: ["csv"], button: "Import")
         }
         // Preview word lookups with --query.
         if CommandLine.arguments.contains("--synonyms") { return dictionary.synonymMode }

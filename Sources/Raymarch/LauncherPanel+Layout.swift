@@ -118,20 +118,7 @@ extension LauncherPanel {
         field.isHidden = mode.secret
         root.addSubview(secretField)
         let pad = a.padding
-        var fieldWidth = a.width - pad * 3
-        eye.removeFromSuperview()
-        if a.eye {
-            let eh = (fieldHeight * 0.9).rounded(), ew = (eh * EyeView.aspect).rounded()
-            // In line with the text: the eye's middle is at the middle of the lowercase letters.
-            let mid = headerInset + searchFont.ascender - searchFont.xHeight / 2
-            eye.frame = NSRect(x: a.width - pad * 2 - ew, y: (mid - eh / 2).rounded(), width: ew, height: eh)
-            eye.style(color: NSColor(a.dimmed), hole: NSColor(a.background).withAlphaComponent(1),
-                      recording: a.eyeRecording.map { NSColor($0) }, sending: a.eyeSending.map { NSColor($0) })
-            root.addSubview(eye)
-            fieldWidth -= ew + pad
-        }
-        eye.setActive(a.eye && isVisible)
-        field.frame = NSRect(x: pad * 1.5, y: headerInset, width: fieldWidth, height: fieldHeight)
+        field.frame = NSRect(x: pad * 1.5, y: headerInset, width: a.width - pad * 3, height: fieldHeight)
         secretField.frame = field.frame
         placeholder.frame = field.frame.insetBy(dx: 2, dy: 0)
 

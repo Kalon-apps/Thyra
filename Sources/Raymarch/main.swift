@@ -1,10 +1,6 @@
 import AppKit
 import RaymarchCore
 
-// raymarch-vault is the browser extension's host. A registration made when Raymarch was must not start
-// a second launcher; the vault replaces it when it starts.
-if CommandLine.arguments.dropFirst().first?.hasPrefix("chrome-extension://") == true { exit(1) }
-
 let args = CommandLine.arguments.dropFirst()
 
 // macOS AutoFill (passwords, one-time codes) keeps a window of its own under every focused text field.
@@ -14,39 +10,8 @@ let args = CommandLine.arguments.dropFirst()
 UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
 
 if args.contains("--help") {
-    print("usage: raymarch [--check | --show | --snapshot FILE | --bench | --icon FILE | --icon-sheet FILE | --iconset DIR]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --icon        render the configured app icon to a 1024px PNG and exit\n  --icon-sheet  render every icon style to one PNG and exit\n  --iconset     write the configured icon as an .iconset directory (for iconutil) and exit")
+    print("usage: raymarch [--check | --show | --snapshot FILE | --bench]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit")
     exit(0)
-}
-
-/// The configured icon; a broken config falls back to the defaults so building the app never fails on it.
-func configuredIcon() -> Config.Icon {
-    do { return try Config.load(from: ConfigLocation.url).icon } catch {
-        if FileManager.default.fileExists(atPath: ConfigLocation.url.path) {
-            FileHandle.standardError.write("config error, using the default icon: \(error)\n".data(using: .utf8)!)
-        }
-        return Config.standard.icon
-    }
-}
-
-for flag in ["--icon", "--icon-sheet", "--iconset"] {
-    guard let i = args.firstIndex(of: flag) else { continue }
-    guard args.index(after: i) < args.endIndex else {
-        FileHandle.standardError.write("\(flag) needs a path\n".data(using: .utf8)!)
-        exit(2)
-    }
-    let url = URL(fileURLWithPath: args[args.index(after: i)])
-    do {
-        let icon = configuredIcon()
-        switch flag {
-        case "--icon": try AppIcon.writePNG(AppIcon.image(icon, pixels: 1024), to: url)
-        case "--icon-sheet": try AppIcon.writePNG(AppIcon.sheet(icon), to: url)
-        default: try AppIcon.writeIconset(icon, to: url)
-        }
-        exit(0)
-    } catch {
-        FileHandle.standardError.write("\(error)\n".data(using: .utf8)!)
-        exit(1)
-    }
 }
 
 if args.contains("--check") {

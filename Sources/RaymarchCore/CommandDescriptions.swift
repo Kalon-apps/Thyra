@@ -19,12 +19,6 @@ public enum CommandDescriptions {
         "macos:procs": "Find running processes by name or PID, sorted by CPU use. See memory use and terminate or force kill a process",
         "macos:ports": "Find which process uses a listening TCP or UDP port. Search by port number and terminate or force kill its owner",
 
-        "transcribe:record": "Dictate: record speech from the microphone and type the text; voice to text, speech recognition",
-        "transcribe:record_send": "Dictate a message: record speech, type the text and press return to send it",
-        "transcribe:history": "Show the texts dictated before; transcription history",
-        "transcribe:paste_last": "Paste the last dictated text again",
-        "transcribe:models": "Choose the speech recognition model for dictation; download whisper models",
-
         "airdrop:clipboard": "Send the copied text or file to a nearby Apple device with AirDrop",
         "airdrop:send": "Share files to a nearby iPhone, iPad or Mac with AirDrop",
         "airdrop:receive": "Receive files from a nearby device with AirDrop; make this Mac visible to everyone",
@@ -46,25 +40,11 @@ public enum CommandDescriptions {
         "wifi:join": "Join a Wi-Fi network; connect to wireless internet, list networks",
         "bluetooth:devices": "List paired Bluetooth devices and battery levels. Connect or disconnect wireless headphones, keyboards, mice and other accessories",
 
-        "passwords:search": "Find a saved password and copy it; login credentials, password manager",
-        "passwords:username": "Find a saved login and copy its username or email",
-        "passwords:add": "Save a new password or login to the password manager",
-        "passwords:sync": "Sync the passwords with other devices",
-        "passwords:import": "Import passwords from a CSV export of Apple Passwords or another password manager",
-        "passwords:browser_setup": "Set up password autofill in the web browser",
-        "passwords:sites": "List the websites that have saved logins",
-        "passwords:audit": "Check passwords for weak, reused or leaked ones; security audit",
-        "passwords:lock": "Lock the password manager vault",
-
         "downloads:show_last": "Show the most recently downloaded file; latest download",
         "downloads:show_last_media": "Show the most recently downloaded image or video",
 
-        "ai:self_modify": "Ask an AI agent to change Raymarch itself; edit the launcher's code",
         "raymarch:dredge": "Find apps and commands hidden from the search (buried) and put them back; unhide, restore",
-        "ai:close_self_modify": "Stop and close the agent that changes Raymarch",
         "raymarch:restart": "Restart Raymarch; relaunch and reload the launcher",
-        "raymarch:self_update": "Update Raymarch to the newest version",
-        "raymarch:pick_icon": "Choose the look of the Raymarch app icon",
         "raymarch:usage": "Show how often each command was run; statistics",
         "raymarch:settings": "Show and change the Raymarch settings; configuration, preferences",
         "raymarch:keybinds": "Show the keyboard shortcuts and hotkeys; key bindings",

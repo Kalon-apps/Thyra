@@ -4,21 +4,6 @@ import RaymarchCore
 extension LauncherPanel {
     // MARK: Showing
 
-    func clearSensitiveState(replacingWith replacement: PanelMode) {
-        dismiss(restoreFocus: false)
-        mode = replacement
-        field.stringValue = ""
-        secretField.stringValue = ""
-        query = ""
-        results = .empty
-        selected = 0
-        offset = 0
-        detailView.clearSensitiveState()
-        for row in rows { row.show(RowContent()) }
-        style?.lines.clear()
-        style?.clearImages()
-    }
-
     /// Shows the panel in `mode`, starting with `query` typed (and selected, so typing replaces it).
     /// `selectQuery` false leaves the caret after a prefilled query instead, e.g. "brew install ".
     func present(_ mode: PanelMode, query: String = "", selectQuery: Bool = true) {
@@ -52,7 +37,6 @@ extension LauncherPanel {
             watchApps(true)
         }
         makeKeyAndOrderFront(nil)
-        eye.setActive(config.appearance.eye)
         // Raymarch becomes the frontmost app while the panel is open. Dictation apps such as Hex send
         // their paste (⌘V) to the frontmost app, which would otherwise be the one behind the panel.
         // Closing hands focus back to that app.
@@ -98,7 +82,6 @@ extension LauncherPanel {
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        eye.setActive(false)
         orderOut(nil)
         if wasVisible && restoreFocus, let app = previousApp { refocus(app) }
         previousApp = nil
