@@ -16,6 +16,30 @@ extension Config {
     # until you close it: escape, or the hotkey, which first brings it back to focus.
     close_on_focus_loss = true
 
+    # What the search lists, each kind with its own switch. Something left out keeps its hotkeys.
+    # Other rows belong to an extension and go with it: files, system settings, calculations, music and
+    # running coding agents each have `enabled` under [extensions.<id>]. search.expanded is the list
+    # before you type, appearance.footer the bar at the bottom. [buried] leaves out a single app or command.
+    [show]
+    apps = true
+    # Commands that do something on this Mac: sleep, clipboard history, screenshots…
+    mac_commands = true
+    # The launcher's own commands: Settings, Keybinds, Restart…
+    launcher_commands = true
+    # Your commands: [scripts], [link_groups] and the files in the commands folder.
+    own_commands = true
+    # Saved links that match the typed text.
+    links = true
+    # A row that opens a typed web address, such as example.com.
+    web_addresses = true
+    # The commands of search.fallbacks at the end of the list.
+    fallbacks = true
+    # What a row is, on its right: Application, Command, Link… (an app that runs has it in the accent color).
+    labels = true
+    # Commands that belong together, by the beginning of their ids: "script:lua:work-" leaves out every
+    # command file whose name begins with work-, "spotify:" everything of that extension.
+    hide = []
+
     [search]
     # Directories scanned for .app bundles, or single .app bundles. "~" expands to your home directory.
     paths = [
@@ -304,7 +328,7 @@ extension Config {
     agents = ["claude", "codex", "gemini", "opencode", "aider", "amp", "cursor-agent", "goose", "crush"]
     cli = ""             # the rex command; empty = find it on the PATH or inside Rex.app
     refresh = 2          # seconds between updates while the list is open
-    in_root = true       # agents are rows at the top of the root search (only working ones until you type), in place of rex:agents
+    in_root = false      # true = agents are rows at the top of the root search (only working ones until you type), in place of rex:agents
     colors = true        # an agent's terminal shows in its own colors and styles; false = plain text
 
     # Herdr: herdr:agents lists the coding agents running in Herdr, the ones that need you first. Enter on
@@ -314,7 +338,7 @@ extension Config {
     cli = ""             # herdr-core; empty = hc or herdr-core in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
     app_cli = ""         # herdr-app, which focuses the agent in the window; empty = found the same way
     refresh = 2          # seconds between updates while the list is open
-    in_root = true       # agents are rows at the top of the root search (only working ones until you type), in place of herdr:agents
+    in_root = false      # true = agents are rows at the top of the root search (only working ones until you type), in place of herdr:agents
 
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.

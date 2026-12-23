@@ -56,7 +56,8 @@ extension LauncherPanel {
             if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
                 content.badge = visibleIcons.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
             }
-            if let kind = item.kind {
+            // Labels that only name the kind of row can be off in the root search; others say more, like a file's folder.
+            if let kind = item.kind, kind.standalone || config.show.labels || mode.name != "apps" {
                 content.kind = kind.label
                 content.kindAccent = item.quit != nil && item.isRunning()
                 let width = min(style.kindWidth(kind.label), ownKindLimit)

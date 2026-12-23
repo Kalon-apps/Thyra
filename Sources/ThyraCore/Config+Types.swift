@@ -1,6 +1,32 @@
 import Foundation
 
 extension Config {
+    /// [show]: which kinds of rows the root search has.
+    public struct Show: Equatable {
+        public var apps: Bool
+        /// Commands that do something on this Mac: everything that isn't the launcher's own or yours.
+        public var macCommands: Bool
+        /// The launcher's own commands, thyra:*.
+        public var launcherCommands: Bool
+        /// Commands from [scripts], [link_groups] and the commands folder.
+        public var ownCommands: Bool
+        public var links: Bool
+        public var webAddresses: Bool
+        public var fallbacks: Bool
+        /// What a row is, on its right: Application, Command, Link…
+        public var labels: Bool
+        /// Beginnings of command ids; the commands with such an id are left out.
+        public var hide: [String]
+    }
+
+    /// Whether the root search lists a command. One it leaves out keeps its hotkeys.
+    public func listsCommand(_ id: String) -> Bool {
+        if show.hide.contains(where: { !$0.isEmpty && id.hasPrefix($0) }) { return false }
+        if id.hasPrefix("thyra:") { return show.launcherCommands }
+        let own = id.hasPrefix("script:") || (id.hasSuffix(":search") && linkGroups[String(id.dropLast(":search".count))] != nil)
+        return own ? show.ownCommands : show.macCommands
+    }
+
     public struct Search {
         public var paths: [String]
         public var maxDepth: Int

@@ -32,6 +32,7 @@ public struct Config {
     public var liveReload: Bool
     /// Close the launcher when another window or app takes focus; false keeps it open until closed.
     public var closeOnFocusLoss: Bool
+    public var show: Show
     public var search: Search
     public var appearance: Appearance
     public var keybinds: Keybinds
@@ -127,6 +128,17 @@ public struct Config {
         }
         let accent = try color("accent")
         let symbols = try get("appearance", "symbols", \.string)
+        show = Show(
+            apps: try get("show", "apps", \.bool),
+            macCommands: try get("show", "mac_commands", \.bool),
+            launcherCommands: try get("show", "launcher_commands", \.bool),
+            ownCommands: try get("show", "own_commands", \.bool),
+            links: try get("show", "links", \.bool),
+            webAddresses: try get("show", "web_addresses", \.bool),
+            fallbacks: try get("show", "fallbacks", \.bool),
+            labels: try get("show", "labels", \.bool),
+            hide: try strings("show", "hide")
+        )
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),

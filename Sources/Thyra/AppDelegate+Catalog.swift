@@ -39,10 +39,11 @@ extension AppDelegate {
 
     func catalog(at now: Date) -> Catalog {
         var c = catalogStore ?? {
-            // Buried apps and commands ([buried]) are left out; thyra:dredge lists them.
+            // Kinds of rows that are off ([show]) are left out, and buried apps and commands ([buried]),
+            // which thyra:dredge lists.
             let buriedApps = Set(config.buriedApps.map { $0.lowercased() }), buriedCommands = Set(config.buriedCommands)
-            let hits = commands.filter { !buriedCommands.contains($0.id) }.map(Hit.command)
-                + apps.filter { !buriedApps.contains($0.name.lowercased()) }.map(Hit.app)
+            let hits = commands.filter { config.listsCommand($0.id) && !buriedCommands.contains($0.id) }.map(Hit.command)
+                + (config.show.apps ? apps : []).filter { !buriedApps.contains($0.name.lowercased()) }.map(Hit.app)
             let names = hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }
             let appAliases = Swift.Dictionary(config.appAliases.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: +)
             let aliases = hits.map { hit -> [String] in
@@ -106,22 +107,22 @@ extension AppDelegate {
             if !blank, lead.isEmpty {
                 // "alias address" gives the address an alias when it is saved.
                 let aliased = useAliases ? SavedLinks.aliased(from: q) : nil
-                if let typed = aliased?.url ?? WebAddress.url(from: q) {
+                if config.show.webAddresses, let typed = aliased?.url ?? WebAddress.url(from: q) {
                     lead = [urlItem(typed, alias: aliased?.alias)]
                     first = typed.absoluteString
-                } else if useAliases, !links.aliases.isEmpty, let link = links.link(aliased: q), let url = URL(string: link) {
+                } else if config.show.links, useAliases, !links.aliases.isEmpty, let link = links.link(aliased: q), let url = URL(string: link) {
                     lead = [urlItem(url, saved: true)]
                     first = link
                 }
             }
             // Saved links matching the text come after the apps and commands; the typed address is already first.
-            let saved = blank || links.entries.isEmpty ? [] : links.matching(q, aliases: useAliases).filter { $0 != first }.compactMap { link in
+            let saved = blank || !config.show.links || links.entries.isEmpty ? [] : links.matching(q, aliases: useAliases).filter { $0 != first }.compactMap { link in
                 URL(string: link).map { urlItem($0, saved: true) }
             }
             let trail = blank ? [] : saved + activeExtensions.flatMap { $0.trail(for: q) } + activeExtensions.flatMap { $0.last(for: q) }
             // Extensions can add catalog hits too. Only after they run do we know which
             // fallbacks remain. Build their query-specific actions only if they scroll into view.
-            let fallbacks = blank ? [] : catalog.fallbacks.filter { !rootExtra.contains($0) && !found.contains($0) }
+            let fallbacks = blank || !config.show.fallbacks ? [] : catalog.fallbacks.filter { !rootExtra.contains($0) && !found.contains($0) }
             let text = fallbacks.isEmpty ? "" : q.trimmingCharacters(in: .whitespacesAndNewlines)
             let end = lead.count + found.count + trail.count
             return PanelResults(count: end + fallbacks.count) { [unowned self] i in
