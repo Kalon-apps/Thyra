@@ -16,35 +16,50 @@ extension LauncherPanel {
             return
         }
         footerState = state
-        footer.frame = NSRect(x: 0, y: height - fh, width: a.width, height: fh)
-        footerLine.frame = NSRect(x: 0, y: 0, width: a.width, height: 1)
-        let keys = actionsKeys.intrinsicContentSize
-        actionsKeys.frame = NSRect(x: a.width - pad * 1.5 - ceil(keys.width), y: ((fh - keys.height) / 2).rounded(),
-                                   width: ceil(keys.width), height: ceil(keys.height))
-        let label = actionsLabel.intrinsicContentSize
-        actionsLabel.frame = NSRect(x: actionsKeys.frame.minX - pad - ceil(label.width), y: ((fh - label.height) / 2).rounded(),
-                                    width: ceil(label.width), height: ceil(label.height))
+        let footerFrame = NSRect(x: 0, y: height - fh, width: a.width, height: fh)
+        if footer.frame != footerFrame { footer.frame = footerFrame }
+        let lineFrame = NSRect(x: 0, y: 0, width: a.width, height: 1)
+        if footerLine.frame != lineFrame { footerLine.frame = lineFrame }
+        let keys = footerMetrics.actionsKeys
+        let actionsKeysFrame = NSRect(x: a.width - pad * 1.5 - ceil(keys.width), y: ((fh - keys.height) / 2).rounded(),
+                                      width: ceil(keys.width), height: ceil(keys.height))
+        if actionsKeys.frame != actionsKeysFrame { actionsKeys.frame = actionsKeysFrame }
+        let label = footerMetrics.actionsLabel
+        let actionsLabelFrame = NSRect(x: actionsKeysFrame.minX - pad - ceil(label.width), y: ((fh - label.height) / 2).rounded(),
+                                       width: ceil(label.width), height: ceil(label.height))
+        if actionsLabel.frame != actionsLabelFrame { actionsLabel.frame = actionsLabelFrame }
         // In a sub-view the close key's caps and "Back" lead on the left.
         var left = pad * 1.5
-        backKeys.isHidden = !state.back
-        backLabel.isHidden = !state.back
+        if backKeys.isHidden != !state.back { backKeys.isHidden = !state.back }
+        if backLabel.isHidden != !state.back { backLabel.isHidden = !state.back }
         if state.back {
-            let ks = backKeys.intrinsicContentSize, ls = backLabel.intrinsicContentSize
-            backKeys.frame = NSRect(x: left, y: ((fh - ks.height) / 2).rounded(), width: ceil(ks.width), height: ceil(ks.height))
-            backLabel.frame = NSRect(x: backKeys.frame.maxX + pad, y: ((fh - ls.height) / 2).rounded(),
-                                     width: ceil(ls.width) + 2, height: ceil(ls.height))
-            left = backLabel.frame.maxX + pad * 2
+            let ks = footerMetrics.backKeys ?? {
+                let s = backKeys.intrinsicContentSize
+                footerMetrics.backKeys = s
+                return s
+            }()
+            let ls = footerMetrics.backLabel ?? {
+                let s = backLabel.intrinsicContentSize
+                footerMetrics.backLabel = s
+                return s
+            }()
+            let backKeysFrame = NSRect(x: left, y: ((fh - ks.height) / 2).rounded(), width: ceil(ks.width), height: ceil(ks.height))
+            if backKeys.frame != backKeysFrame { backKeys.frame = backKeysFrame }
+            let backLabelFrame = NSRect(x: backKeysFrame.maxX + pad, y: ((fh - ls.height) / 2).rounded(),
+                                        width: ceil(ls.width) + 2, height: ceil(ls.height))
+            if backLabel.frame != backLabelFrame { backLabel.frame = backLabelFrame }
+            left = backLabelFrame.maxX + pad * 2
         }
         // A status message keeps the room it needs (up to half the footer); it truncates past that.
         let statusWidth = statusText.isEmpty ? 0 : min(ceil(status.intrinsicContentSize.width), a.width / 2)
         let leftLimit = left + (statusWidth > 0 ? statusWidth + pad * 2 : 0)
-        let available = actionsLabel.frame.minX - pad * 2 - leftLimit
-        var groups: [(NSTextField, KeycapsView, CGFloat, () -> Void)] = []
+        let available = actionsLabelFrame.minX - pad * 2 - leftLimit
+        var groups: [(NSTextField, KeycapsView, NSSize, CGFloat, () -> Void)] = []
         var used: CGFloat = 0
         for entry in shownEntries {
             // A hint's views are made once and kept in the footer, hidden while it isn't offered.
             let name = entry.title + "\u{1}" + entry.keys.joined(separator: "\u{1}")
-            let (label, caps) = hintViews[name] ?? {
+            let (label, caps, capsSize) = hintViews[name] ?? {
                 let label = NSTextField(labelWithString: entry.title)
                 label.font = actionsLabel.font
                 label.textColor = NSColor(a.foreground)
@@ -55,17 +70,18 @@ extension LauncherPanel {
                 caps.textColor = actionsKeys.textColor
                 caps.borderColor = actionsKeys.borderColor
                 caps.keys = entry.keys
+                let capsSize = caps.intrinsicContentSize
                 label.isHidden = true
                 caps.isHidden = true
                 footer.addSubview(label)
                 footer.addSubview(caps)
-                hintViews[name] = (label, caps)
-                return (label, caps)
+                hintViews[name] = (label, caps, capsSize)
+                return (label, caps, capsSize)
             }()
-            let w = label.frame.width + (entry.keys.isEmpty ? 0 : pad + ceil(caps.intrinsicContentSize.width))
+            let w = label.frame.width + (entry.keys.isEmpty ? 0 : pad + ceil(capsSize.width))
             guard used + w + (groups.isEmpty ? 0 : pad * 2) <= available else { break }
             used += w + (groups.isEmpty ? 0 : pad * 2)
-            groups.append((label, caps, w, entry.run))
+            groups.append((label, caps, capsSize, w, entry.run))
         }
         // Hiding and immediately showing a shared hint invalidates AppKit's display cycle
         // twice. Keep it in place and replace only its action when the selection changes.
@@ -74,21 +90,32 @@ extension LauncherPanel {
             hint.keys.isHidden = true
         }
         footerHints.removeAll(keepingCapacity: true)
-        var right = actionsLabel.frame.minX - pad * 2
-        for (label, caps, w, run) in groups.reversed() {
+        var right = actionsLabelFrame.minX - pad * 2
+        for (label, caps, ks, w, run) in groups.reversed() {
             let x = right - w
-            let ls = label.frame.size, ks = caps.intrinsicContentSize
-            label.frame = NSRect(x: x, y: ((fh - ls.height) / 2).rounded(), width: ls.width, height: ceil(ls.height))
-            caps.frame = NSRect(x: label.frame.maxX + pad, y: ((fh - ks.height) / 2).rounded(),
-                                width: ceil(ks.width), height: ceil(ks.height))
+            let ls = label.frame.size
+            let labelFrame = NSRect(x: x, y: ((fh - ls.height) / 2).rounded(), width: ls.width, height: ceil(ls.height))
+            if label.frame != labelFrame { label.frame = labelFrame }
+            let capsFrame = NSRect(x: labelFrame.maxX + pad, y: ((fh - ks.height) / 2).rounded(),
+                                   width: ceil(ks.width), height: ceil(ks.height))
+            if caps.frame != capsFrame { caps.frame = capsFrame }
             if caps.isHidden != caps.keys.isEmpty { caps.isHidden = caps.keys.isEmpty }
             if label.isHidden { label.isHidden = false }
             footerHints.insert((label, caps, run), at: 0)
             right = x - pad * 2
         }
-        let sh = ceil(status.intrinsicContentSize.height)
-        status.frame = NSRect(x: left, y: ((fh - sh) / 2).rounded(),
-                              width: max(0, right - left), height: sh)
+        if statusText.isEmpty {
+            if !status.isHidden { status.isHidden = true }
+        } else {
+            let sh = footerMetrics.statusHeight ?? {
+                let h = ceil(status.intrinsicContentSize.height)
+                footerMetrics.statusHeight = h
+                return h
+            }()
+            let statusFrame = NSRect(x: left, y: ((fh - sh) / 2).rounded(), width: max(0, right - left), height: sh)
+            if status.frame != statusFrame { status.frame = statusFrame }
+            if status.isHidden { status.isHidden = false }
+        }
     }
 
     /// Arrow keys only change the two highlights. Filtering or changing the item

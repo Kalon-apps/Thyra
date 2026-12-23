@@ -46,6 +46,7 @@ final class DetailView: FlippedView {
     }
 
     func show(_ detail: PanelDetail?) {
+        if detail == nil, shown == nil, isHidden { return }
         guard detail?.id != shown || detail == nil else { return }
         shown = detail?.id
         guard let detail else { isHidden = true; termGroup = nil; image.image = nil; return }

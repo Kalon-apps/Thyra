@@ -310,7 +310,7 @@ extension LauncherPanel {
     /// Re-runs the search for the current text, e.g. after typing or a rescan.
     /// Replaces the search text and searches again, e.g. clearing a brew command once it starts.
     func setQuery(_ query: String) {
-        input.stringValue = query
+        if inputText != query { input.stringValue = query }
         requery()
     }
 

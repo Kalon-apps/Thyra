@@ -89,6 +89,7 @@ extension LauncherPanel {
         field.removeFromSuperview()
         field.isBordered = false
         field.drawsBackground = false
+        field.backgroundColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0)
         field.focusRingType = .none
         field.isAutomaticTextCompletionEnabled = false
         field.contentType = nil
@@ -158,6 +159,7 @@ extension LauncherPanel {
         root.addSubview(gridView)
         buildMenu(in: root, font: font)
         contentView = root
+        updateEditorSelectionColor()
         refresh()
     }
 
@@ -235,8 +237,10 @@ extension LauncherPanel {
         for v in [footerLine, status, actionsLabel, actionsKeys, backKeys, backLabel] { footer.addSubview(v) }
         footer.isHidden = !a.footer
         root.addSubview(footer)
-        footerHeight = !a.footer ? 0
-            : max(ceil(actionsKeys.intrinsicContentSize.height), ceil(actionsLabel.intrinsicContentSize.height)) + headerInset * 2
+        let ak = actionsKeys.intrinsicContentSize, al = actionsLabel.intrinsicContentSize
+        footerMetrics = FooterMetrics(actionsKeys: ak, actionsLabel: al)
+        status.isHidden = statusText.isEmpty
+        footerHeight = !a.footer ? 0 : max(ceil(ak.height), ceil(al.height)) + headerInset * 2
     }
 
     private func buildMenu(in root: NSView, font: NSFont) {
