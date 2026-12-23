@@ -49,4 +49,40 @@ import Testing
             #expect(ShortcutImport.bundleIdentifier(at: calc) == Bundle(path: calc)?.bundleIdentifier)
         }
     }
+
+    @Test func bundleIdentifierMatchesNSBundleForAllInstalledAndIOSApps() throws {
+        // Every installed app in /Applications and /System/Applications must return the exact same
+        // bundle identifier as Bundle(path:)?.bundleIdentifier.
+        let installed = AppIndex.scan(paths: ["/Applications", "/System/Applications"], maxDepth: 2)
+        #expect(!installed.isEmpty)
+        for app in installed {
+            let expected = Bundle(path: app.path)?.bundleIdentifier
+            let actual = ShortcutImport.bundleIdentifier(at: app.path)
+            #expect(actual == expected, "Mismatch for \(app.path): got \(String(describing: actual)), expected \(String(describing: expected))")
+        }
+
+        // Flat iOS app bundle (Info.plist at bundle root, no Contents/).
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("thyra-ios-bundle-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.example.ios.app"], format: .xml, options: 0)
+
+        let flat = tmp.appendingPathComponent("Flat.app")
+        try fm.createDirectory(at: flat, withIntermediateDirectories: true)
+        try plist.write(to: flat.appendingPathComponent("Info.plist"))
+        #expect(ShortcutImport.bundleIdentifier(at: flat.path) == "com.example.ios.app")
+        #expect(ShortcutImport.bundleIdentifier(at: flat.path) == Bundle(path: flat.path)?.bundleIdentifier)
+
+        // Wrapped iOS/iPadOS app bundle on Apple Silicon macOS (Wrapper/<Name>.app/Info.plist + WrappedBundle symlink).
+        let wrapped = tmp.appendingPathComponent("Wrapped.app")
+        let inner = wrapped.appendingPathComponent("Wrapper/Wrapped.app")
+        try fm.createDirectory(at: inner, withIntermediateDirectories: true)
+        try plist.write(to: inner.appendingPathComponent("Info.plist"))
+        try fm.createSymbolicLink(atPath: wrapped.appendingPathComponent("WrappedBundle").path, withDestinationPath: "Wrapper/Wrapped.app")
+        #expect(ShortcutImport.bundleIdentifier(at: wrapped.path) == "com.example.ios.app")
+        #expect(ShortcutImport.bundleIdentifier(at: wrapped.path) == Bundle(path: wrapped.path)?.bundleIdentifier)
+
+        // Non-existent path returns nil.
+        #expect(ShortcutImport.bundleIdentifier(at: tmp.appendingPathComponent("Missing.app").path) == nil)
+    }
 }

@@ -23,7 +23,7 @@ final class UninstallExtension: LauncherExtension {
     var appMode: PanelMode {
         let choices = apps.filter {
             Self.offers($0.path) && FileManager.default.fileExists(atPath: $0.path)
-                && AppUninstall.refusal(appPath: $0.path, bundleID: Bundle(path: $0.path)?.bundleIdentifier) == nil
+                && AppUninstall.refusal(appPath: $0.path, bundleID: ShortcutImport.bundleIdentifier(at: $0.path)) == nil
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return PanelMode(name: Self.id, placeholder: "Search applications to uninstall", search: { [unowned self] text in
             let q = text.trimmingCharacters(in: .whitespaces)
@@ -103,13 +103,13 @@ final class UninstallExtension: LauncherExtension {
 
     /// Finds what the app left, and starts to measure it.
     private func prepare(_ app: App) {
-        let id = Bundle(path: app.path)?.bundleIdentifier
+        let id = ShortcutImport.bundleIdentifier(at: app.path)
         if let why = AppUninstall.refusal(appPath: app.path, bundleID: id) {
             target = nil
             phase = .done([Row(title: "\(app.name) can't be uninstalled: \(why)", symbol: "xmark.octagon")])
             return
         }
-        let others = Set(apps.filter { $0.path != app.path }.compactMap { Bundle(path: $0.path)?.bundleIdentifier })
+        let others = Set(apps.filter { $0.path != app.path }.compactMap { ShortcutImport.bundleIdentifier(at: $0.path) })
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let left = id.map { AppUninstall.leftovers(bundleID: $0, name: app.name, library: library, others: others) }
             ?? AppUninstall.leftovers(bundleID: "", name: app.name, library: library)
