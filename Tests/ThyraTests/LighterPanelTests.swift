@@ -112,4 +112,93 @@ import Testing
         try badPath.write(to: tmp)
         #expect(IconCache.Atlas(url: tmp, expectedPx: px) == nil)
     }
+
+    @Test func adHocFileIconsPersistAcrossRestartAndEvictionViaMmap() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("thyra-adhoc-\(UUID().uuidString)")
+        let filesDir = tmp.appendingPathComponent("files")
+        let cacheDir = tmp.appendingPathComponent("cache")
+        try fm.createDirectory(at: filesDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        var files: [String] = []
+        for i in 0..<208 {
+            let f = filesDir.appendingPathComponent("doc-\(i).txt")
+            try Data("hello \(i)".utf8).write(to: f)
+            files.append(f.path)
+        }
+        let first8 = Array(files.prefix(8))
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
+        // Cold render of first 8 files writes raw BGRA files to disk.
+        let cache1 = IconCache(directory: cacheDir)
+        for p in first8 {
+            let img = try #require(cache1.loadAdHoc(path: p, points: 24, scale: 2, space: space))
+            #expect(img.width == 48 && img.height == 48)
+        }
+        cache1.flushWrites()
+
+        // Simulate restart with a brand-new IconCache pointing at the same cacheDir:
+        // all 8 must reload from disk raw mmap files (fast, non-nil, exact dimensions).
+        let cache2 = IconCache(directory: cacheDir)
+        let tRestart0 = DispatchTime.now().uptimeNanoseconds
+        for p in first8 {
+            let img = try #require(cache2.loadAdHoc(path: p, points: 24, scale: 2, space: space))
+            #expect(img.width == 48 && img.height == 48)
+        }
+        let tRestartMs = Double(DispatchTime.now().uptimeNanoseconds - tRestart0) / 1e6
+        #expect(tRestartMs < 50) // mmap reload of 8 files takes ~0.1 ms
+
+        // Show 200 other files so the first 8 are evicted from the 128-entry in-memory cache.
+        for p in files.dropFirst(8) {
+            _ = cache2.loadAdHoc(path: p, points: 24, scale: 2, space: space)
+        }
+        // Re-showing the original 8 reloads from disk raw mmap files in sub-millisecond time.
+        let tEvict0 = DispatchTime.now().uptimeNanoseconds
+        for p in first8 {
+            let img = try #require(cache2.loadAdHoc(path: p, points: 24, scale: 2, space: space))
+            #expect(img.width == 48 && img.height == 48)
+        }
+        let tEvictMs = Double(DispatchTime.now().uptimeNanoseconds - tEvict0) / 1e6
+        #expect(tEvictMs < 50)
+    }
+
+    @Test func emptyCacheColdStartPopulatesVisibleRowsAndBuildsAtlas() async throws {
+        let fm = FileManager.default
+        let cacheDir = fm.temporaryDirectory.appendingPathComponent("thyra-cold-atlas-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: cacheDir) }
+
+        let installed = AppIndex.scan(paths: ["/System/Applications"], maxDepth: 1).map(\.path)
+        let first8 = Array(installed.prefix(8))
+        #expect(first8.count == 8)
+
+        let cache = IconCache(directory: cacheDir)
+        let visible = IconCache.Visible(cache: cache)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
+        // Trigger Visible.load for the 8 visible rows while preload runs concurrently on empty cache.
+        visible.beginFrame()
+        for p in first8 { _ = visible.icon(for: p, points: 24, scale: 2, space: space) }
+        var refreshed = false
+        visible.load(in: space) { refreshed = true }
+        let preloadTask = Task.detached(priority: .utility) {
+            cache.preload(installed, points: 24, scale: 2, space: space)
+        }
+        for _ in 0..<100 where !refreshed { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(refreshed)
+        for p in first8 {
+            let img = try #require(visible.icon(for: p, points: 24, scale: 2, space: space))
+            #expect(img.width == 48 && img.height == 48)
+        }
+        await preloadTask.value
+
+        // After preload completes, a fresh IconCache instance maps the atlas synchronously with 0 misses.
+        let warm = IconCache(directory: cacheDir)
+        let warmVisible = IconCache.Visible(cache: warm)
+        warmVisible.beginFrame()
+        for p in first8 {
+            let img = try #require(warmVisible.icon(for: p, points: 24, scale: 2, space: space))
+            #expect(img.width == 48 && img.height == 48)
+        }
+    }
 }

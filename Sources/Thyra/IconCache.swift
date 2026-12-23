@@ -6,10 +6,27 @@ import os
 /// (~/Library/Caches/thyra/icons/atlas-v1-<px>-<spaceTag>.bin), so warm launches decode zero PNGs,
 /// spawn zero worker threads, and hold zero dirty pixel memory for app icons.
 ///
-/// Non-atlas icons (ad-hoc files and folders) are rendered on demand and capped in memory so
-/// browsing files over a long day never grows without bound.
+/// Ad-hoc file/folder icons are also persisted on disk as raw pre-converted BGRA files (reloaded via
+/// read-only mmap after restarts or eviction from the 128-entry in-memory cache) so reloading them
+/// never waits on NSWorkspace or PNG decoding and holds zero dirty pixel memory.
 final class IconCache: @unchecked Sendable {
-    static let shared = IconCache()
+    static let shared = IconCache(directory: defaultDir)
+
+    private static let defaultDir: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("thyra/icons", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    let dir: URL
+    let rawDir: URL
+
+    init(directory: URL) {
+        self.dir = directory
+        self.rawDir = directory.appendingPathComponent("raw", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
 
     private struct Key: Hashable, Sendable {
         let path: String
@@ -179,23 +196,25 @@ final class IconCache: @unchecked Sendable {
         var atlases: [AtlasKey: Atlas] = [:]
         /// Tracks atlas keys we already checked on disk so missing files aren't re-stat'd on every row.
         var checkedAtlases: Set<AtlasKey> = []
-        /// Ad-hoc non-atlas icons (files/PDFs), bounded so a long day never grows unboundedly.
+        /// Temporary store for icons rendered during a cold-cache preload so each icon is available
+        /// immediately as soon as it finishes, then cleared once the mmap atlas is written and swapped in.
+        var preloading: [Key: CGImage] = [:]
+        /// Ad-hoc non-atlas icons (files/folders/PDFs), bounded in memory and persisted as raw mmap-able
+        /// BGRA files on disk so restarts and evictions reload in ~10 us with zero dirty pixel memory.
         var adHoc: [Key: CGImage] = [:]
         var adHocOrder: [Key] = []
+        var adHocHead = 0
         var spaceTags: [Int: String] = [:]
     }
 
-    private static let adHocLimit = 128
+    static let adHocLimit = 128
+    private static let coldWorkers = 4
     private let state = OSAllocatedUnfairLock<State>(uncheckedState: State())
-    private static let dir: URL = {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("thyra/icons", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }()
 
     /// Serializes atlas rebuilds so two concurrent preloads never race on writing the same file.
     private let atlasQueue = DispatchQueue(label: "thyra.icons.atlas", qos: .utility)
+    /// Writes per-file raw BGRA ad-hoc caches off the worker path.
+    private let writes = DispatchQueue(label: "thyra.icons.raw", qos: .utility)
 
     /// The pixel layout shared by the icons and the rows they are drawn into.
     static let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
@@ -204,15 +223,18 @@ final class IconCache: @unchecked Sendable {
     /// A miss reserves its space and joins the batch for this frame.
     @MainActor
     final class Visible {
+        private let cache: IconCache
         private var missing: Set<Key> = []
         private var loading: Set<Key> = []
         private static let blank = IconCache.bitmap(px: 1, space: CGColorSpaceCreateDeviceRGB()) { _ in }
+
+        init(cache: IconCache = .shared) { self.cache = cache }
 
         func beginFrame() { missing.removeAll(keepingCapacity: true) }
 
         func icon(for path: String, points: CGFloat, scale: CGFloat, space: CGColorSpace) -> CGImage? {
             let key = Key(path: path, px: Int((points * scale).rounded()), space: Int(CFHash(space)))
-            if let image = IconCache.shared.cachedOrAtlas(key, space: space) { return image }
+            if let image = cache.cachedOrAtlas(key, space: space) { return image }
             missing.insert(key)
             return Self.blank
         }
@@ -222,9 +244,25 @@ final class IconCache: @unchecked Sendable {
             let batch = missing.subtracting(loading)
             guard !batch.isEmpty else { return }
             loading.formUnion(batch)
+            let cache = self.cache
+            let items = Array(batch)
             Task { [weak self] in
                 let ready = await Task.detached(priority: .userInitiated) {
-                    batch.filter { IconCache.shared.adHocIcon($0, space: space) != nil }
+                    if items.count <= 1 {
+                        return Set(items.filter { cache.adHocIcon($0, space: space) != nil })
+                    }
+                    let workers = min(IconCache.coldWorkers, items.count)
+                    let ok = OSAllocatedUnfairLock<[Key]>(uncheckedState: [])
+                    DispatchQueue.concurrentPerform(iterations: workers) { worker in
+                        var local: [Key] = []
+                        var i = worker
+                        while i < items.count {
+                            if cache.adHocIcon(items[i], space: space) != nil { local.append(items[i]) }
+                            i += workers
+                        }
+                        if !local.isEmpty { ok.withLockUnchecked { $0.append(contentsOf: local) } }
+                    }
+                    return Set(ok.withLockUnchecked { $0 })
                 }.value
                 guard let self else { return }
                 loading.subtract(batch)
@@ -234,12 +272,12 @@ final class IconCache: @unchecked Sendable {
         }
     }
 
-    /// Fast synchronous lookup: checks cached wrappers/ad-hoc icons, then wraps a read-only mmap
-    /// atlas slice on the spot (~1 µs, 0 dirty pixel bytes).
+    /// Fast synchronous lookup: checks cached wrappers, in-flight cold preload icons, ad-hoc icons,
+    /// and read-only mmap atlas slices (~1 us, 0 dirty pixel bytes).
     private func cachedOrAtlas(_ key: Key, space: CGColorSpace) -> CGImage? {
         let aKey = AtlasKey(px: key.px, space: key.space)
         let first = state.withLockUnchecked { s -> (CGImage?, Bool) in
-            if let hit = s.atlasWrappers[key] ?? s.adHoc[key] { return (hit, true) }
+            if let hit = s.atlasWrappers[key] ?? s.preloading[key] ?? s.adHoc[key] { return (hit, true) }
             if let atlas = s.atlases[aKey] {
                 if let img = atlas.image(for: key.path, space: space) {
                     s.atlasWrappers[key] = img
@@ -256,35 +294,51 @@ final class IconCache: @unchecked Sendable {
         return state.withLockUnchecked { s in
             s.checkedAtlases.insert(aKey)
             if let loaded, s.atlases[aKey] == nil { s.atlases[aKey] = loaded }
-            if let hit = s.atlasWrappers[key] { return hit }
+            if let hit = s.atlasWrappers[key] ?? s.preloading[key] ?? s.adHoc[key] { return hit }
             guard let atlas = s.atlases[aKey], let img = atlas.image(for: key.path, space: space) else { return nil }
             s.atlasWrappers[key] = img
             return img
         }
     }
 
-    /// Renders an icon not present in the app atlas (files, folders, or brand-new apps before preload).
+    /// Loads or renders a non-atlas icon (files, folders, or brand-new apps before preload finishes).
+    /// Persists raw pre-converted BGRA pixels on disk and reloads them via read-only mmap so restarts
+    /// and 128-entry evictions reload in ~10 us with zero dirty pixel memory.
+    func loadAdHoc(path: String, points: CGFloat, scale: CGFloat, space: CGColorSpace) -> CGImage? {
+        let key = Key(path: path, px: Int((points * scale).rounded()), space: Int(CFHash(space)))
+        return adHocIcon(key, space: space)
+    }
+
     private func adHocIcon(_ key: Key, space: CGColorSpace) -> CGImage? {
         if let hit = cachedOrAtlas(key, space: space) { return hit }
         let px = key.px
-        let whole = CGRect(x: 0, y: 0, width: px, height: px)
-        let image = autoreleasepool { () -> CGImage? in
-            let source = NSWorkspace.shared.icon(forFile: key.path)
-            return Self.bitmap(px: px, space: space) { ctx in
-                let graphics = NSGraphicsContext(cgContext: ctx, flipped: false)
-                graphics.imageInterpolation = .high
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = graphics
-                source.draw(in: whole)
-                NSGraphicsContext.restoreGraphicsState()
+        guard px > 0, px <= 1024 else { return nil }
+        let mt = Self.mtime(of: key.path)
+        let rawFile = adHocDiskURL(path: key.path, mtime: mt, px: px, space: space)
+
+        // Fast disk hit: mmap the pre-converted raw BGRA file (0 dirty pixels, ~10 us).
+        var image = Self.readRawMappedImage(at: rawFile, px: px, space: space)
+        if image == nil {
+            if let buf = Self.renderRawPixels(path: key.path, px: px, space: space) {
+                image = Self.cgImage(copying: buf, px: px, space: space)
+                let outDir = rawDir
+                writes.async {
+                    try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+                    try? Data(buf).write(to: rawFile, options: .atomic)
+                }
             }
         }
         guard let image else { return nil }
         return state.withLockUnchecked { s in
             if let first = s.adHoc[key] { return first }
-            while s.adHoc.count >= Self.adHocLimit, !s.adHocOrder.isEmpty {
-                let old = s.adHocOrder.removeFirst()
+            while s.adHoc.count >= Self.adHocLimit, s.adHocHead < s.adHocOrder.count {
+                let old = s.adHocOrder[s.adHocHead]
+                s.adHocHead += 1
                 s.adHoc.removeValue(forKey: old)
+            }
+            if s.adHocHead >= 64 {
+                s.adHocOrder.removeFirst(s.adHocHead)
+                s.adHocHead = 0
             }
             s.adHoc[key] = image
             s.adHocOrder.append(key)
@@ -292,8 +346,15 @@ final class IconCache: @unchecked Sendable {
         }
     }
 
+    /// Waits for pending background raw-icon disk writes to finish (for deterministic tests).
+    func flushWrites() {
+        writes.sync {}
+    }
+
     /// Verifies the mmap atlas against app bundle mtimes on a single thread (~0.5 ms when warm,
-    /// zero PNG decoding, zero dirty pixels). Only missing or updated apps are rendered and merged.
+    /// zero PNG decoding, zero dirty pixels). On a cold/empty cache or app update, renders missing
+    /// icons across 4 bounded workers and publishes each icon immediately as soon as it is ready,
+    /// then swaps in the single mmap atlas and releases all temporary dirty buffers.
     func preload(_ paths: [String], points: CGFloat, scale: CGFloat, space: CGColorSpace) {
         let px = Int((points * scale).rounded())
         guard px > 0, px <= 1024, !paths.isEmpty else { return }
@@ -323,33 +384,36 @@ final class IconCache: @unchecked Sendable {
                     missing.append((path, mt))
                 }
             }
-            // Also keep valid entries from the existing atlas that are still on disk? Only current
-            // indexed apps belong in the atlas so removed apps don't linger forever.
             guard !missing.isEmpty || (existing != nil && existing!.entries.count > kept.count + 32) else { return }
 
-            let iconBytes = px * px * 4
-            let whole = CGRect(x: 0, y: 0, width: px, height: px)
-            var added: [(path: String, mtime: Int64, pixels: [UInt8])] = []
-            added.reserveCapacity(missing.count)
-            for item in missing {
-                autoreleasepool {
-                    var buf = [UInt8](repeating: 0, count: iconBytes)
-                    let ok = buf.withUnsafeMutableBytes { raw -> Bool in
-                        guard let ctx = CGContext(data: raw.baseAddress, width: px, height: px,
-                                                  bitsPerComponent: 8, bytesPerRow: px * 4,
-                                                  space: space, bitmapInfo: Self.bitmapInfo) else { return false }
-                        let source = NSWorkspace.shared.icon(forFile: item.path)
-                        let graphics = NSGraphicsContext(cgContext: ctx, flipped: false)
-                        graphics.imageInterpolation = .high
-                        NSGraphicsContext.saveGraphicsState()
-                        NSGraphicsContext.current = graphics
-                        source.draw(in: whole)
-                        NSGraphicsContext.restoreGraphicsState()
-                        return true
+            let rendered = OSAllocatedUnfairLock<[(Int, String, Int64, [UInt8])]>(uncheckedState: [])
+            let workers = min(Self.coldWorkers, missing.count)
+            if workers > 0 {
+                DispatchQueue.concurrentPerform(iterations: workers) { worker in
+                    var i = worker
+                    while i < missing.count {
+                        let item = missing[i]
+                        autoreleasepool {
+                            if let buf = Self.renderRawPixels(path: item.path, px: px, space: space) {
+                                // Publish immediately so visible rows don't wait for all 149 icons.
+                                if let img = Self.cgImage(copying: buf, px: px, space: space) {
+                                    let k = Key(path: item.path, px: px, space: spaceHash)
+                                    self.state.withLockUnchecked { s in
+                                        if s.preloading[k] == nil { s.preloading[k] = img }
+                                    }
+                                }
+                                rendered.withLockUnchecked { $0.append((i, item.path, item.mtime, buf)) }
+                            }
+                        }
+                        i += workers
                     }
-                    if ok { added.append((item.path, item.mtime, buf)) }
                 }
             }
+
+            let added: [(path: String, mtime: Int64, pixels: [UInt8])] = rendered
+                .withLockUnchecked { $0 }
+                .sorted { $0.0 < $1.0 }
+                .map { ($0.1, $0.2, $0.3) }
 
             autoreleasepool {
                 let data = Atlas.buildData(px: px, kept: kept, from: existing, added: added)
@@ -361,6 +425,7 @@ final class IconCache: @unchecked Sendable {
                         state.withLockUnchecked { s in
                             s.atlases[aKey] = fresh
                             s.checkedAtlases.insert(aKey)
+                            s.preloading.removeAll(keepingCapacity: false)
                             for p in updatedPaths {
                                 let k = Key(path: p, px: px, space: spaceHash)
                                 s.atlasWrappers.removeValue(forKey: k)
@@ -368,10 +433,64 @@ final class IconCache: @unchecked Sendable {
                             }
                         }
                     }
-                } catch { }
+                } catch {
+                    state.withLockUnchecked { $0.preloading.removeAll(keepingCapacity: false) }
+                }
             }
             malloc_zone_pressure_relief(nil, 0)
         }
+    }
+
+    private static func renderRawPixels(path: String, px: Int, space: CGColorSpace) -> [UInt8]? {
+        let iconBytes = px * px * 4
+        let whole = CGRect(x: 0, y: 0, width: px, height: px)
+        var buf = [UInt8](repeating: 0, count: iconBytes)
+        let ok = buf.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: px, height: px,
+                                      bitsPerComponent: 8, bytesPerRow: px * 4,
+                                      space: space, bitmapInfo: Self.bitmapInfo) else { return false }
+            let source = NSWorkspace.shared.icon(forFile: path)
+            let graphics = NSGraphicsContext(cgContext: ctx, flipped: false)
+            graphics.imageInterpolation = .high
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = graphics
+            source.draw(in: whole)
+            NSGraphicsContext.restoreGraphicsState()
+            return true
+        }
+        return ok ? buf : nil
+    }
+
+    private static func cgImage(copying pixels: [UInt8], px: Int, space: CGColorSpace) -> CGImage? {
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: px, height: px, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: px * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    private static func readRawMappedImage(at url: URL, px: Int, space: CGColorSpace) -> CGImage? {
+        let expected = px * px * 4
+        let fd = open(url.path, O_RDONLY)
+        guard fd >= 0 else { return nil }
+        var st = stat()
+        guard fstat(fd, &st) == 0, Int(st.st_size) == expected else { close(fd); return nil }
+        let mapped = mmap(nil, expected, PROT_READ, MAP_PRIVATE, fd, 0)
+        close(fd)
+        guard mapped != MAP_FAILED, let ptr = mapped else { return nil }
+        guard let provider = CGDataProvider(dataInfo: UnsafeMutableRawPointer(bitPattern: expected),
+                                            data: ptr, size: expected,
+                                            releaseData: { info, data, size in
+                                                let len = info.map { Int(bitPattern: $0) } ?? size
+                                                munmap(UnsafeMutableRawPointer(mutating: data), len)
+                                            }) else {
+            munmap(ptr, expected)
+            return nil
+        }
+        return CGImage(width: px, height: px, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: px * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
     private static func mtime(of path: String) -> Int64 {
@@ -379,13 +498,17 @@ final class IconCache: @unchecked Sendable {
         return stat(path, &st) == 0 ? Int64(st.st_mtimespec.tv_sec) : 0
     }
 
+    private static func fnv1a(_ bytes: some Sequence<UInt8>) -> String {
+        var fnv: UInt64 = 14_695_981_039_346_656_037
+        for b in bytes { fnv = (fnv ^ UInt64(b)) &* 1_099_511_628_211 }
+        return String(format: "%016llx", fnv)
+    }
+
     private func spaceTag(for space: CGColorSpace) -> String {
         let h = Int(CFHash(space))
         if let hit = state.withLockUnchecked({ $0.spaceTags[h] }) { return hit }
         let bytes: Data = (space.copyICCData() as Data?) ?? Data((space.name as String? ?? "default").utf8)
-        var fnv: UInt64 = 14_695_981_039_346_656_037
-        for b in bytes { fnv = (fnv ^ UInt64(b)) &* 1_099_511_628_211 }
-        let tag = String(format: "%016llx", fnv)
+        let tag = Self.fnv1a(bytes)
         return state.withLockUnchecked { s in
             if let hit = s.spaceTags[h] { return hit }
             s.spaceTags[h] = tag
@@ -394,7 +517,11 @@ final class IconCache: @unchecked Sendable {
     }
 
     private func atlasURL(px: Int, space: CGColorSpace) -> URL {
-        Self.dir.appendingPathComponent("atlas-v1-\(px)-\(spaceTag(for: space)).bin")
+        dir.appendingPathComponent("atlas-v1-\(px)-\(spaceTag(for: space)).bin")
+    }
+
+    private func adHocDiskURL(path: String, mtime: Int64, px: Int, space: CGColorSpace) -> URL {
+        rawDir.appendingPathComponent("\(Self.fnv1a(path.utf8))-\(mtime)-\(px)-\(spaceTag(for: space)).bin")
     }
 
     /// A square of pixels drawn by `draw`, in the rows' pixel layout.
