@@ -10,7 +10,7 @@ let args = CommandLine.arguments.dropFirst()
 UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
 
 if args.contains("--help") {
-    print("usage: thyra [--check | --show | --snapshot FILE | --bench | --clipboard-key-from SERVICE]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --clipboard-key-from SERVICE\n                take over the key of a copied clipboard history from another app's Keychain item, and exit\n\n\(Origin.credit) (\(Origin.link)).\n\(Origin.note).")
+    print("usage: thyra [--check | --show | --snapshot FILE | --bench | --measure | --clipboard-key-from SERVICE]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --measure     run hidden beside the one in use, be used for a while and rest, to measure it\n  --clipboard-key-from SERVICE\n                take over the key of a copied clipboard history from another app's Keychain item, and exit\n\n\(Origin.credit) (\(Origin.link)).\n\(Origin.note).")
     exit(0)
 }
 

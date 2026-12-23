@@ -182,6 +182,32 @@ extension AppDelegate {
         panel.prewarm(appsMode, query: rootQuery)
     }
 
+    /// Rests, is used as on a busy morning, and rests again, and says when. Another program measures it meanwhile.
+    func useForMeasuring() {
+        Task { @MainActor in
+            func say(_ words: String) { print(words); fflush(stdout) }
+            while apps.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .seconds(8))
+            say("at rest")
+            try? await Task.sleep(for: .seconds(12))
+            for round in 0..<20 {
+                panel.preview(appsMode, query: "")
+                for query in ["s", "sa", "saf", "", "c", "ch", "chr", "term", "12 * 8", "sys set"] {
+                    panel.setQuery(query)
+                    panel.moveSelection(1)
+                    panel.displayIfNeeded()
+                    CATransaction.flush()
+                    try? await Task.sleep(for: .milliseconds(25))
+                }
+                if round == 19 { say("open") ; try? await Task.sleep(for: .seconds(4)) }
+                panel.dismiss(restoreFocus: false)
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            try? await Task.sleep(for: .seconds(8))
+            say("after use")
+        }
+    }
+
     /// Renders the open launcher to a PNG and quits; for checking the look without screen recording.
     func snapshot(to path: String) {
         Task { @MainActor in

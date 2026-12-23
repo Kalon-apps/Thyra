@@ -100,9 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Talking to the login item service can take a while; it need not hold up the first open.
         let launchAtLogin = config.launchAtLogin
-        DispatchQueue.main.async { LoginItem.sync(enabled: launchAtLogin) }
+        if !measuring { DispatchQueue.main.async { LoginItem.sync(enabled: launchAtLogin) } }
         colorPicker.apply(config.colorPicker)
-        registerHotKey()
+        if !measuring { registerHotKey() }
         watchConfig()
         reloadLua()
         rescan()
@@ -111,7 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             snapshot(to: CommandLine.arguments[i + 1])
         }
         if CommandLine.arguments.contains("--bench") { bench() }
+        if measuring { useForMeasuring() }
     }
+    /// A copy beside the one in use: it takes no shortcuts, does not start at login and shows nothing.
+    let measuring = CommandLine.arguments.contains("--measure")
 
     /// True during `prewarm`: the search it runs is for a hidden panel.
     var warming = false
