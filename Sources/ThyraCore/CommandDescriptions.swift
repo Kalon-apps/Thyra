@@ -46,6 +46,7 @@ public enum CommandDescriptions {
         "thyra:dredge": "Find apps and commands hidden from the search (buried) and put them back; unhide, restore",
         "thyra:accessibility": "Show whether Thyra may paste, type and read menus, and open that permission in System Settings",
         "thyra:about": "Show the version, the licence and that Thyra is based on raymarch by Sylvan Franklin",
+        "thyra:prefixes": "Show the prefixes that search only one kind of row, such as files or saved links",
         "thyra:restart": "Restart Thyra; relaunch and reload the launcher",
         "thyra:usage": "Show how often each command was run; statistics",
         "thyra:settings": "Show and change the Thyra settings; configuration, preferences",

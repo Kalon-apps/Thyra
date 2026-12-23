@@ -50,6 +50,9 @@ protocol LauncherExtension: AnyObject {
     func trail(for query: String) -> [PanelItem]
     /// Rows shown after every trail, e.g. agents matching the query (search.agents_last). Same rules as `lead`.
     func last(for query: String) -> [PanelItem]
+    /// Everything it has for the root search, for its prefix ([prefix]) typed alone. An extension that needs
+    /// text says what to type. With a prefix, the other three get only text typed after it.
+    func everything() -> [PanelItem]
     /// The launcher closed.
     func panelDidClose()
     /// It was turned off (or its settings stopped parsing): stop anything it runs in the background.
@@ -69,6 +72,7 @@ extension LauncherExtension {
     func lead(for query: String) -> [PanelItem] { [] }
     func trail(for query: String) -> [PanelItem] { [] }
     func last(for query: String) -> [PanelItem] { [] }
+    func everything() -> [PanelItem] { [] }
     func panelDidClose() {}
     func disable() {}
 }
@@ -102,6 +106,18 @@ struct ExtensionHost {
     let catalog: () -> (keys: [String], names: [String], descriptions: [String: String])
     /// How many times a catalog key was run, by the launcher or a hotkey, since the counts began.
     let uses: (_ key: String) -> Int
+    /// The prefix that the rows of an extension are behind, and the one a command is; empty for none.
+    let prefix: (_ kind: String) -> String
+    let commandPrefix: (_ id: String) -> String
+    /// Every prefix with what it finds, in words.
+    let scopes: () -> [(prefix: String, finds: String)]
+    /// Opens the root search on a command, wherever it is listed.
+    func root(command id: String, _ query: String) { root(Prefixes.typed(commandPrefix(id), query)) }
+    /// What is typed in the root search when it lists everything of an extension; empty for one without a prefix.
+    func alone(_ kind: String) -> String {
+        let prefix = prefix(kind)
+        return prefix.isEmpty ? "" : Prefixes.typed(prefix, "")
+    }
     /// The root search's own rows for these keys, in this order, `limit` at most. A key that the search
     /// under way already lists by name, or that is not in the catalog, gets no row.
     let catalogRows: (_ keys: [String], _ limit: Int) -> [PanelItem]

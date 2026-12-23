@@ -215,14 +215,17 @@ final class AgentList<Agent: Sendable & Equatable> {
         return rows(for: query)
     }
 
-    private func rows(for query: String) -> [PanelItem] {
+    /// All agents, also those that wait, for the prefix alone.
+    func everything() -> [PanelItem] { inRoot && !AgentRows.hidden ? rows(for: "", all: true) : [] }
+
+    private func rows(for query: String, all: Bool = false) -> [PanelItem] {
         // A search for the hidden panel does not start the repeated fetches, which go on only while the
         // launcher is open. It fetches one time when there is nothing yet, so the first opening has rows.
         if host.warming() { if fetched == nil, !polling { load() } }
         else if !polling { polling = true; load() }
         guard case .loaded(let found) = state else { return [] }
         let shown = query.trimmingCharacters(in: .whitespaces).isEmpty
-            ? found.labels.indices.filter { AgentRows.isWorking(found.labels[$0].status) }
+            ? found.labels.indices.filter { all || AgentRows.isWorking(found.labels[$0].status) }
             : found.index.rank(query)
         return shown.map { item(found, $0) }
     }
@@ -293,7 +296,7 @@ final class AgentList<Agent: Sendable & Equatable> {
     /// Back to where the agent was chosen: the root search, or the list.
     private func back() {
         stopOutput()
-        if inRoot { host.root("") } else { openList() }
+        if inRoot { host.root(host.alone(source.id)) } else { openList() }
     }
 
     private func openList() {

@@ -87,6 +87,9 @@ struct PanelItem {
     var extraActions: [PanelAction] = []
     let action: () -> Void
 
+    /// A row that only says something, such as what to type; Enter does nothing.
+    static func hint(_ text: String) -> PanelItem { PanelItem(title: text, symbol: "text.cursor", keepsOpen: true) {} }
+
     /// The copy action of a directory: puts its full path on the clipboard.
     static func copyPath(_ path: String) -> (title: String, run: () -> Void) {
         ("Copy Path", {
@@ -128,6 +131,8 @@ final class PanelResults {
     let count: Int
     /// Stable IDs for lists that can change order while the panel is open.
     let selectionIDs: [String]?
+    /// What was searched when it is not everything, such as "Saved links"; shown beside the typed text.
+    var scope = ""
     private let make: ((Int) -> PanelItem)?
     private let items: [PanelItem]
     private var made: [Int: PanelItem] = [:]
@@ -146,7 +151,7 @@ final class PanelResults {
         self.items = items
     }
 
-    static let empty = PanelResults([])
+    static var empty: PanelResults { PanelResults([]) }
 
     var isEmpty: Bool { count == 0 }
     var first: PanelItem? { count > 0 ? self[0] : nil }

@@ -100,6 +100,12 @@ extension LauncherPanel {
         placeholder.textColor = NSColor(a.dimmed)
         placeholder.lineBreakMode = .byTruncatingTail
         root.addSubview(placeholder)
+        scopeLabel.removeFromSuperview()
+        scopeLabel.font = smallFont(0.8)
+        scopeLabel.textColor = NSColor(a.dimmed)
+        scopeLabel.lineBreakMode = .byTruncatingTail
+        scopeLabel.stringValue = ""
+        root.addSubview(scopeLabel)
         field.textColor = NSColor(a.foreground)
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
@@ -184,6 +190,19 @@ extension LauncherPanel {
         let probe = NSTextField(labelWithString: "Ag")
         probe.font = font
         return ceil(probe.intrinsicContentSize.height)
+    }
+
+    /// Shows what was searched when a prefix is typed, and keeps the typed text clear of it.
+    func layoutScope() {
+        guard scopeLabel.stringValue != results.scope else { return }
+        scopeLabel.stringValue = results.scope
+        let left = config.appearance.padding * 1.5, width = config.appearance.width - left * 2
+        scopeLabel.sizeToFit()
+        let taken = results.scope.isEmpty ? 0 : min(ceil(scopeLabel.frame.width) + 2, (width / 2).rounded())
+        // On one line with the typed text, which is larger.
+        let y = placeholder.frame.minY + placeholder.firstBaselineOffsetFromTop - scopeLabel.firstBaselineOffsetFromTop
+        scopeLabel.frame = NSRect(x: left + width - taken, y: y.rounded(), width: taken, height: scopeLabel.frame.height)
+        field.setFrameSize(NSSize(width: width - (taken > 0 ? taken + left : 0), height: fieldHeight))
     }
 
     private func smallFont(_ scale: CGFloat) -> NSFont {

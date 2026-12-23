@@ -18,16 +18,15 @@ extension AppDelegate {
         /// The name shown for each hit, which the index searches.
         let names: [String]
         let descriptions: [String: String]
-        let index: RootSearch
-        /// [aliases] of each hit, and the hit each lowercased alias belongs to.
-        let aliases: [[String]]
-        let aliasIndex: [String: Int]
+        /// The prefix each hit is behind ([prefix]), and the lists by their prefixes; "" is the normal list.
+        /// Usage decays over days, so their order is worked out again only after a launch or once it is a
+        /// minute old.
+        let prefixes: [String]
+        var lists: [String: RootList]
+        /// What each prefix finds, in words.
+        let scopes: [String: String]
         /// Configured fallback commands in order, with duplicates and unavailable ones removed.
         let fallbacks: [Int]
-        /// Usage bonus per hit, and the order of the list with nothing typed. Usage decays over days,
-        /// so these are worked out again only after a launch or once they are a minute old.
-        var boosts: [Int] = []
-        var unfiltered: [Int] = []
         var rankedAt = Date.distantPast
         /// The row for each hit, made the first time it is shown and kept until the catalog is rebuilt.
         let rows = Rows()
@@ -52,8 +51,6 @@ extension AppDelegate {
                 case .command(let c): config.commandAliases[c.id] ?? []
                 }
             }
-            var aliasIndex: [String: Int] = [:]
-            for (i, list) in aliases.enumerated() { for a in list where aliasIndex[a.lowercased()] == nil { aliasIndex[a.lowercased()] = i } }
             // The id of a command is not shown when it has a title: it counts as hidden words, without the
             // "script:lua:" that says only where the command is from.
             let ids = hits.map { hit -> String in
@@ -69,14 +66,23 @@ extension AppDelegate {
             var seen = Set<Int>()
             let fallbacks = config.search.fallbacks.compactMap { indexByKey["command:" + $0] }
                 .filter { seen.insert($0).inserted }
-            return Catalog(hits: hits, keys: keys, indexByKey: indexByKey,
-                           names: names, descriptions: descriptions, index: RootSearch(shown: zip(names, aliases).map(ItemAliases.searchName), hidden: ids), aliases: aliases, aliasIndex: aliasIndex,
-                           fallbacks: fallbacks)
+            let prefixes = hits.map { switch $0 { case .app: config.prefixes.prefix(of: "apps"); case .command(let c): config.prefix(ofCommand: c.id) } }
+            let titles = Swift.Dictionary(commands.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+            let scopes = config.prefixes.all.map { ($0, config.prefixes.names(behind: $0) { titles[$0] }.joined(separator: ", ")) }
+            return Catalog(hits: hits, keys: keys, indexByKey: indexByKey, names: names, descriptions: descriptions, prefixes: prefixes,
+                           lists: RootList.lists(names: names, hidden: ids, aliases: aliases, prefixes: prefixes),
+                           scopes: Swift.Dictionary(uniqueKeysWithValues: scopes), fallbacks: fallbacks)
         }()
         if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {
             let ranked = config.search.rankByUsage
-            c.boosts = ranked ? c.keys.map { usage.boost($0, at: now) } : []
-            c.unfiltered = ranked ? usage.sorted(Array(c.hits.indices), at: now) { c.keys[$0] } : Array(c.hits.indices)
+            if ranked {
+                c.lists = c.lists.mapValues { list in
+                    var list = list
+                    list.boosts = list.items.map { usage.boost(c.keys[$0], at: now) }
+                    list.ordered = usage.sorted(list.items, at: now) { c.keys[$0] }
+                    return list
+                }
+            }
             c.rankedAt = now
             catalogStore = c
         }
@@ -90,51 +96,66 @@ extension AppDelegate {
     }
 
     var appsMode: PanelMode {
-        PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] q in
-            let catalog = catalog(at: Date())
-            let blank = Self.isBlank(q)
-            var found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
-            // The item with exactly the typed alias is first, so Enter opens it.
-            if !blank, !catalog.aliasIndex.isEmpty, let hit = catalog.aliasIndex[q.trimmingCharacters(in: .whitespaces).lowercased()] {
-                found.removeAll { $0 == hit }
-                found.insert(hit, at: 0)
+        PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] typed in
+            let (prefix, q) = config.prefixes.split(typed)
+            let results = rootResults(for: q, behind: prefix)
+            results.scope = catalog(at: Date()).scopes[prefix] ?? ""
+            return results
+        }
+    }
+
+    /// The root search of one list: the normal one, or what is behind a prefix ([prefix]). A prefix alone
+    /// lists everything it finds.
+    private func rootResults(for q: String, behind prefix: String) -> PanelResults {
+        let catalog = catalog(at: Date())
+        let blank = Self.isBlank(q), all = blank && !prefix.isEmpty
+        func isHere(_ kind: String) -> Bool { config.prefixes.prefix(of: kind) == prefix }
+        let list = catalog.lists[prefix]
+        let found = blank ? (all || config.search.expanded ? list?.ordered : []) ?? [] : list?.rank(q) ?? []
+        rootExtra = []
+        rootFound = found
+        rootPrefix = prefix
+        let extensions = config.prefixes.all.isEmpty ? activeExtensions : activeExtensions.filter { isHere(type(of: $0).id) }
+        var lead = all ? [] : extensions.flatMap { $0.lead(for: q) }
+        let useAliases = config.search.linkAliases
+        let showsLinks = config.show.links && isHere("links"), showsAddresses = config.show.webAddresses && isHere("web_addresses")
+        var first: String?
+        if !blank, lead.isEmpty {
+            // "alias address" gives the address an alias when it is saved.
+            let aliased = useAliases ? SavedLinks.aliased(from: q) : nil
+            if showsAddresses, let typed = aliased?.url ?? WebAddress.url(from: q) {
+                lead = [urlItem(typed, alias: aliased?.alias)]
+                first = typed.absoluteString
+            } else if showsLinks, useAliases, !links.aliases.isEmpty, let link = links.link(aliased: q), let url = URL(string: link) {
+                lead = [urlItem(url, saved: true)]
+                first = link
             }
-            rootExtra = []
-            rootFound = found
-            var lead = activeExtensions.flatMap { $0.lead(for: q) }
-            let useAliases = config.search.linkAliases
-            var first: String?
-            if !blank, lead.isEmpty {
-                // "alias address" gives the address an alias when it is saved.
-                let aliased = useAliases ? SavedLinks.aliased(from: q) : nil
-                if config.show.webAddresses, let typed = aliased?.url ?? WebAddress.url(from: q) {
-                    lead = [urlItem(typed, alias: aliased?.alias)]
-                    first = typed.absoluteString
-                } else if config.show.links, useAliases, !links.aliases.isEmpty, let link = links.link(aliased: q), let url = URL(string: link) {
-                    lead = [urlItem(url, saved: true)]
-                    first = link
-                }
+        }
+        // Saved links matching the text come after the apps and commands; the typed address is already first.
+        let matching = !showsLinks || links.entries.isEmpty ? [] : blank ? (all ? links.entries : []) : links.matching(q, aliases: useAliases)
+        var trail = matching.filter { $0 != first }.compactMap { link in URL(string: link).map { urlItem($0, saved: true) } }
+        if all {
+            if showsAddresses { trail.append(.hint("Type a web address, such as example.com")) }
+            trail += extensions.flatMap { $0.everything() }
+        } else if !blank {
+            trail += extensions.flatMap { $0.trail(for: q) } + extensions.flatMap { $0.last(for: q) }
+        }
+        // Extensions can add catalog hits too. Only after they run do we know which
+        // fallbacks remain. Build their query-specific actions only if they scroll into view.
+        let fallbacks = !(all || !blank) || !config.show.fallbacks || !isHere("fallbacks") ? []
+            : catalog.fallbacks.filter { !rootExtra.contains($0) && !found.contains($0) }
+        if all, found.isEmpty, trail.isEmpty, fallbacks.isEmpty { trail = [.hint("Nothing to show here")] }
+        let text = fallbacks.isEmpty || blank ? nil : q.trimmingCharacters(in: .whitespacesAndNewlines)
+        let end = lead.count + found.count + trail.count
+        return PanelResults(count: end + fallbacks.count) { [unowned self] i in
+            if i < lead.count { return lead[i] }
+            if i >= end {
+                let hit = fallbacks[i - end]
+                return item(for: catalog.hits[hit], key: catalog.keys[hit], typed: text)
             }
-            // Saved links matching the text come after the apps and commands; the typed address is already first.
-            let saved = blank || !config.show.links || links.entries.isEmpty ? [] : links.matching(q, aliases: useAliases).filter { $0 != first }.compactMap { link in
-                URL(string: link).map { urlItem($0, saved: true) }
-            }
-            let trail = blank ? [] : saved + activeExtensions.flatMap { $0.trail(for: q) } + activeExtensions.flatMap { $0.last(for: q) }
-            // Extensions can add catalog hits too. Only after they run do we know which
-            // fallbacks remain. Build their query-specific actions only if they scroll into view.
-            let fallbacks = blank || !config.show.fallbacks ? [] : catalog.fallbacks.filter { !rootExtra.contains($0) && !found.contains($0) }
-            let text = fallbacks.isEmpty ? "" : q.trimmingCharacters(in: .whitespacesAndNewlines)
-            let end = lead.count + found.count + trail.count
-            return PanelResults(count: end + fallbacks.count) { [unowned self] i in
-                if i < lead.count { return lead[i] }
-                if i >= end {
-                    let hit = fallbacks[i - end]
-                    return item(for: catalog.hits[hit], key: catalog.keys[hit], typed: text)
-                }
-                if i >= lead.count + found.count { return trail[i - lead.count - found.count] }
-                let hit = found[i - lead.count]
-                return row(catalog, hit)
-            }
+            if i >= lead.count + found.count { return trail[i - lead.count - found.count] }
+            let hit = found[i - lead.count]
+            return row(catalog, hit)
         }
     }
 
@@ -154,7 +175,9 @@ extension AppDelegate {
         let catalog = catalog(at: Date())
         var rows: [PanelItem] = []
         for key in keys where rows.count < limit {
-            guard let hit = catalog.indexByKey[key], !rootFound.contains(hit), rootExtra.insert(hit).inserted else { continue }
+            // The normal list leaves out what has a prefix, however it was found.
+            guard let hit = catalog.indexByKey[key], !rootPrefix.isEmpty || catalog.prefixes[hit].isEmpty,
+                  !rootFound.contains(hit), rootExtra.insert(hit).inserted else { continue }
             rows.append(row(catalog, hit))
         }
         return rows
@@ -266,7 +289,7 @@ extension AppDelegate {
             do { try links.save(to: SavedLinks.storeURL) } catch {
                 NSLog("thyra: could not save links: \(error)")
             }
-            panel.present(appsMode, query: new ?? SavedLinks.name(link))
+            panel.present(appsMode, query: Prefixes.typed(config.prefixes.prefix(of: "links"), new ?? SavedLinks.name(link)))
         }
     }
 }

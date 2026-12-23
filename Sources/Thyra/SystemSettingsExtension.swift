@@ -32,7 +32,11 @@ final class SystemSettingsExtension: LauncherExtension {
         [Command(id: "search", withText: { [unowned self] in host.show(mode, $0) }) { [unowned self] in host.present(mode, "") }]
     }
 
+    func everything() -> [PanelItem] { inSearch ? index.map { found(in: $0, "") } ?? [] : [] }
+
     func trail(for query: String) -> [PanelItem] {
+        // Behind a prefix there is nothing else to make room for.
+        if inSearch, let index, !host.prefix(Self.id).isEmpty { return found(in: index, query) }
         guard inSearch, let index, query.trimmingCharacters(in: .whitespaces).count >= minLength else { return [] }
         return index.rootSearch(query, limit: maxResults).map { item($0, prefix: true) }
     }
@@ -40,11 +44,15 @@ final class SystemSettingsExtension: LauncherExtension {
     private var mode: PanelMode {
         PanelMode(name: Self.modeName, placeholder: "search system settings", search: { [unowned self] q in
             guard let index else { return PanelResults([PanelItem(title: "Reading System Settings…", busy: true) {}]) }
-            let text = q.trimmingCharacters(in: .whitespaces)
-            // With nothing typed, list the panes.
-            let shown = text.isEmpty ? index.entries.filter { $0.anchor == nil } : index.search(text, limit: 200)
-            return PanelResults(shown.map { item($0, prefix: false) })
+            return PanelResults(found(in: index, q))
         }, onClose: host.backToRoot)
+    }
+
+    /// Everything that fits. With nothing typed, the panes.
+    private func found(in index: SystemSettings.Index, _ query: String) -> [PanelItem] {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        let shown = text.isEmpty ? index.entries.filter { $0.anchor == nil } : index.search(text, limit: 200)
+        return shown.map { item($0, prefix: false) }
     }
 
     /// `prefix` marks the row as a setting in the main search; the command's own list has no need of it.

@@ -36,9 +36,14 @@ final class SteamExtension: LauncherExtension {
         }]
     }
 
+    func everything() -> [PanelItem] { rootSearch ? games.map(item) : [] }
+
     func trail(for query: String) -> [PanelItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
-        guard rootSearch, text.count >= minLength else { return [] }
+        guard rootSearch else { return [] }
+        // Behind a prefix there is nothing else to make room for.
+        if !host.prefix(Self.id).isEmpty { return Steam.search(games, text).map(item) }
+        guard text.count >= minLength else { return [] }
         return index.rank(text).prefix(5).map { item(games[$0]) }
     }
 
@@ -60,6 +65,7 @@ final class SteamExtension: LauncherExtension {
                     self.index = RootSearch(shown: found.map(\.name), hidden: found.map { _ in "" })
                     self.icons = icons
                     self.host.refresh(Self.modeName)
+                    if !self.host.prefix(Self.id).isEmpty { self.host.refresh("apps") }
                 }
             }
         }

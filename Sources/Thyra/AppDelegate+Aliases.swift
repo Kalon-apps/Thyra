@@ -46,7 +46,8 @@ extension AppDelegate {
     private func aliasRow(_ title: String, _ symbol: String, _ target: HotkeyTarget, _ new: [String]) -> PanelItem {
         PanelItem(title: title, symbol: symbol, keepsOpen: true) { [unowned self] in
             let message = setAliases(new, for: target)
-            panel.present(appsMode, query: new.first ?? "")
+            let prefix = switch target { case .app: config.prefixes.prefix(of: "apps"); case .command(let id): config.prefix(ofCommand: id) }
+            panel.present(appsMode, query: new.first.map { Prefixes.typed(prefix, $0) } ?? "")
             panel.statusText = message
         }
     }

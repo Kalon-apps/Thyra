@@ -28,6 +28,8 @@ final class NaturalCalcExtension: LauncherExtension {
         }
     }
 
+    func everything() -> [PanelItem] { [.hint("Type a question, such as 5 km to mi or next friday")] }
+
     func lead(for query: String) -> [PanelItem] {
         if currencies, NaturalCalc.wantsRates(query) { fetchRatesIfOld() }
         guard let answer = NaturalCalc.evaluate(query, rates: currencies ? rates : nil) else { return [] }

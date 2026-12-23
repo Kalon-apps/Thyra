@@ -21,7 +21,7 @@ import ThyraCore
         symbol: { _, fallback in fallback }, iconPoints: { 24 }, warming: { false },
         catalog: { (["app:" + app.path, "app:/System/Applications/Mail.app", "command:test",
                      "app:" + Bundle.main.bundlePath], [name, "Mail", "Test", "Self"], [:]) },
-        uses: { _ in 0 }, catalogRows: { _, _ in [] },
+        uses: { _ in 0 }, prefix: { _ in "" }, commandPrefix: { _ in "" }, scopes: { [] }, catalogRows: { _, _ in [] },
         appearance: { Config.standard.appearance })
     let ext = UninstallExtension(host: host)
     let command = try #require(ext.qualifiedCommands.first { $0.id == "uninstall:applications" })

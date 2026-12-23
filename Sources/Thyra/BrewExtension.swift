@@ -25,15 +25,28 @@ final class BrewExtension: LauncherExtension {
     }
 
     var commands: [Command] {
-        [Command(id: "install", keepsOpen: true) { [unowned self] in host.root("brew install ") },
-         Command(id: "uninstall", keepsOpen: true) { [unowned self] in host.root("brew uninstall ") },
+        [Command(id: "install", keepsOpen: true) { [unowned self] in host.root(typed("install ")) },
+         Command(id: "uninstall", keepsOpen: true) { [unowned self] in host.root(typed("uninstall ")) },
          Command(id: "upgrade", keepsOpen: true) { [unowned self] in
              brew.run(.upgrade, [])
-             host.root("")
+             host.root(host.alone(Self.id))
          }]
     }
 
+    /// What to type in the root search for a brew command. Behind a prefix the word brew is not needed.
+    private func typed(_ words: String) -> String {
+        let prefix = host.prefix(Self.id)
+        return prefix.isEmpty ? "brew " + words : Prefixes.typed(prefix, words)
+    }
+
+    /// The jobs since the launcher opened, and what to type.
+    func everything() -> [PanelItem] {
+        brew.recent.map { item($0.action, $0.args) } + [.hint("Type install or uninstall and a name, or upgrade")]
+    }
+
     func lead(for query: String) -> [PanelItem] {
+        let bare = !host.prefix(Self.id).isEmpty && !query.lowercased().hasPrefix("brew ")
+        let query = bare ? "brew " + query : query
         if let (action, args) = Brew.command(fromQuery: query) {
             return action == .upgrade ? [item(action, args)] : suggestions(action, args)
         }
@@ -75,7 +88,7 @@ final class BrewExtension: LauncherExtension {
                 let name = match.joined(separator: " ")
                 return PanelItem(title: "Uninstall " + name, symbol: "shippingbox",
                                  kind: ItemKind(label: "Review"), keepsOpen: true) { [unowned self] in
-                    host.setQuery("brew uninstall " + name)
+                    host.setQuery(typed("uninstall " + name))
                 }
             }
             return item(action, match)
@@ -107,7 +120,7 @@ final class BrewExtension: LauncherExtension {
         let name = args.isEmpty ? "everything" : args.joined(separator: " ")
         let run = { [unowned self] in
             brew.run(action, args)
-            host.setQuery("")
+            host.setQuery(host.alone(Self.id))
         }
         let showLog = { [unowned self] in host.present(logMode(action, args), "") }
         switch brew.state(for: action, args) {

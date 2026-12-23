@@ -31,6 +31,7 @@ extension LauncherPanel {
 
     func refresh() {
         visibleIcons.beginFrame()
+        layoutScope()
         let a = config.appearance
         if let grid = gridLayout {
             refreshGrid(grid)

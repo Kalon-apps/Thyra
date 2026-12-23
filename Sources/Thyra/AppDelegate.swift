@@ -196,6 +196,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             warming: { [unowned self] in warming },
             catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names, c.descriptions) },
             uses: { [unowned self] in usage.count($0) },
+            prefix: { [unowned self] in config.prefixes.prefix(of: $0) },
+            commandPrefix: { [unowned self] in config.prefix(ofCommand: $0) },
+            scopes: { [unowned self] in
+                let scopes = catalog(at: Date()).scopes
+                return config.prefixes.all.map { ($0, scopes[$0] ?? "") }.sorted { $0.1 < $1.1 }
+            },
             catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) },
             appearance: { [unowned self] in config.appearance })
     }()
@@ -209,6 +215,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ExtensionHost.catalogRows; neither gets a second row.
     var rootFound: [Int] = []
     var rootExtra: Set<Int> = []
+    /// The prefix it is behind; empty for the normal list.
+    var rootPrefix = ""
     var badgePaths: [String: String?] = [:]
 }
 

@@ -60,6 +60,8 @@ final class SemanticExtension: LauncherExtension {
         retryAt = .distantPast
     }
 
+    func everything() -> [PanelItem] { [.hint("Type what an app does, such as video editor")] }
+
     func trail(for query: String) -> [PanelItem] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard limit > 0, text.count >= minChars, !host.warming() else { return [] }

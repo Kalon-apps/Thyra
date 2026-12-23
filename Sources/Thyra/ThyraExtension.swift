@@ -58,11 +58,26 @@ final class ThyraExtension: LauncherExtension {
          Command(id: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
          Command(id: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") },
+         Command(id: "prefixes", customTitle: "Prefixes", keepsOpen: true) { [unowned self] in host.present(prefixesMode, "") },
          Command(id: "extensions", keepsOpen: true) { [unowned self] in host.present(listMode(.extensions), "") }]
         all.append(Command(id: "about", customTitle: "About Thyra", keepsOpen: true, defaultSymbol: "info.circle") { [unowned self] in host.present(aboutMode, "") })
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds)
             || ($0.id == "extensions" && !showExtensions) }
         return all
+    }
+
+    /// Every prefix and what it finds; Enter types it into the root search.
+    var prefixesMode: PanelMode {
+        PanelMode(name: "prefixes", placeholder: "search prefixes", search: { [unowned self] q in
+            let all = host.scopes()
+            guard !all.isEmpty else { return PanelResults([.hint("No prefixes yet. Give a kind of row one under [prefix] in the settings")]) }
+            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : all.filter { $0.prefix == q.lowercased() } + Fuzzy.rank(q, all, limit: .max, name: { $0.finds })
+            return PanelResults(shown.map { one in
+                PanelItem(title: one.finds, symbol: "text.magnifyingglass", shortcut: [one.prefix], keepsOpen: true) { [unowned self] in
+                    host.root(Prefixes.typed(one.prefix, ""))
+                }
+            })
+        }, onClose: host.backToRoot)
     }
 
     /// The version, and whose work Thyra is based on.
@@ -95,7 +110,7 @@ final class ThyraExtension: LauncherExtension {
                 let r = shown[i]
                 let label = r.uses == 0 ? "Not used" : r.uses == 1 ? "1 use" : "\(r.uses) uses"
                 return PanelItem(title: r.name, symbol: host.symbol(r.id, "command"),
-                                 kind: ItemKind(label: label, standalone: true), keepsOpen: true) { [unowned self] in host.root(r.name) }
+                                 kind: ItemKind(label: label, standalone: true), keepsOpen: true) { [unowned self] in host.root(command: r.id, r.name) }
             }
         }, onClose: host.backToRoot)
     }

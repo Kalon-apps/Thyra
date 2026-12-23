@@ -9,6 +9,8 @@ final class CalculatorExtension: LauncherExtension {
 
     init(host: ExtensionHost) { self.host = host }
 
+    func everything() -> [PanelItem] { [.hint("Type a sum, such as 2 * 3")] }
+
     func lead(for query: String) -> [PanelItem] {
         guard let value = Calculator.evaluate(query) else { return [] }
         let text = Calculator.format(value)

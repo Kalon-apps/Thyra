@@ -57,11 +57,15 @@ final class FilesExtension: LauncherExtension {
         asked = ""
     }
 
+    func everything() -> [PanelItem] {
+        [.hint(minLength > 1 ? "Type at least \(minLength) letters of a file's name" : "Type a part of a file's name")]
+    }
+
     func trail(for query: String) -> [PanelItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard text.prefix(minLength).count >= minLength, !text.allSatisfy(\.isWhitespace) else {
             if !asked.isEmpty { runner.cancel(); asked = "" }
-            return []
+            return host.prefix(Self.id).isEmpty ? [] : everything()
         }
         if text != asked {
             shown = []
