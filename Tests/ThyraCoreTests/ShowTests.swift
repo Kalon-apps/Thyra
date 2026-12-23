@@ -26,8 +26,8 @@ import Testing
     }
 
     @Test func aGroupIsHiddenByTheBeginningOfItsIds() throws {
-        let c = try Config.parse("[show]\nhide = [\"script:lua:dbar-\", \"clipboard:\"]")
-        #expect(!c.listsCommand("script:lua:dbar-mute") && !c.listsCommand("clipboard:history"))
+        let c = try Config.parse("[show]\nhide = [\"script:lua:bar-\", \"clipboard:\"]")
+        #expect(!c.listsCommand("script:lua:bar-mute") && !c.listsCommand("clipboard:history"))
         #expect(c.listsCommand("script:lua:mine") && c.listsCommand("macos:sleep"))
         // An empty text begins every id; it hides nothing.
         #expect(try Config.parse("[show]\nhide = [\"\"]").listsCommand("macos:sleep"))

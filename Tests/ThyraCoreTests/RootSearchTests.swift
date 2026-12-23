@@ -7,8 +7,8 @@ import Testing
 @Suite struct RootSearchTests {
     @Test func whatIsShownDecides() {
         let shown = ["Microsoft Teams", "Teamfight Tactics", "Wallpaper folder", "Open the bar’s menu", "Night light on or off", "Activity Monitor", "Reload Config"]
-        let hidden = ["", "", "lua:dbar-set-wallpaper-folder-images-pictures", "lua:dbar-do-panel-menu-apple-shutdown-items",
-                      "lua:dbar-do-night-light-toggle-warm-blue", "", "thyra:reload_config"]
+        let hidden = ["", "", "lua:bar-set-wallpaper-folder-images-pictures", "lua:bar-do-panel-menu-apple-shutdown-items",
+                      "lua:bar-do-night-light-toggle-warm-blue", "", "thyra:reload_config"]
         let index = RootSearch(shown: shown, hidden: hidden)
         func found(_ q: String) -> [String] { index.rank(q).map { shown[$0] } }
         #expect(found("teams") == ["Microsoft Teams"])

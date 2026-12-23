@@ -10,42 +10,26 @@
 | Spotify | `spotify:play_pause` | Toggle playback. |
 | Send to Phone | `[extensions.taildrop]` | Select a file or PDF and press `⌘D` to send it to your phone with Taildrop. |
 | Devices | `bluetooth:devices`, `wifi:join` | Connect a paired device or join a network. |
-| App removal | `[extensions.uninstall]` | Select an app and press `⌘X`. Review its files before removal. For a Homebrew cask, Thyra also runs `brew uninstall --zap --force`. |
+| App removal | `[extensions.uninstall]` | Select an app and press `⌘X`. Or run **Uninstall Applications** to look for one. Review its files before removal: they are kept unless you select them. |
 | Words | `words:dictionary`, `words:synonym_search` | Look up definitions or synonyms in the macOS dictionaries. Press Enter to copy a result. |
 | Semantic search | `[extensions.semantic]` | Find an app or command by meaning with a local embeddings server. |
 
-## Plugins
+## What the search lists
 
-A plugin is a separate program with its own releases. Thyra contains no plugin code and works without
-any plugin. Install one with Homebrew, then turn on its extension. Thyra starts the program and talks to
-it through pipes.
+Each kind of row has a switch in `config.toml`:
 
-| Plugin | Install | Extension | Use |
-| --- | --- | --- | --- |
-| thyra-vault | `brew install sylvanfranklin/thyra/thyra-vault` | `[extensions.passwords]` | A password manager. It syncs across your tailnet and fills logins in Chromium browsers. |
-| [thyra-transcribe](https://github.com/SylvanFranklin/thyra-transcribe) | `brew install sylvanfranklin/thyra/thyra-transcribe` | `[extensions.transcribe]` | Dictation on device. The first model download is about 820 MB. |
-
-### thyra-vault
-
-| Commands | Use |
+| Row | Switch |
 | --- | --- |
-| `passwords:search`, `passwords:username`, `passwords:add` | Paste a password or username, or create a login. |
-| `passwords:import`, `passwords:audit`, `passwords:sync`, `passwords:lock` | Import logins, review weak or reused passwords, sync across your tailnet, or lock this device. |
-| `passwords:browser_setup`, `passwords:sites` | Set up autofill in a Chromium browser or open a saved site. |
+| Apps, commands, links, web addresses, fallbacks, labels | `[show]` |
+| Commands that belong together | `show.hide`, by the beginning of their ids |
+| A single app or command | `[buried]`, or `⌘B` on it |
+| Files, calculations, agents, music and other extras | `enabled` under `[extensions.<id>]` |
+| System settings | `extensions.system_settings.in_search` |
+| The list before you type | `search.expanded` |
+| The bar at the bottom | `appearance.footer` |
 
-The source of thyra-vault is not public. The Homebrew formula installs a signed binary.
-
-**Browser setup.** Run `passwords:browser_setup`. Open `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose the folder shown in Finder. Press `⌘⇧L` to fill the last login used on a site. Entries match exact origins; choose a login in the popup search to explicitly link another origin.
-
-**Vault security.** The master password is asked once every 7 days (`extensions.passwords.unlock_days`; 0 = until quit). The unlock lasts across sleep, screen lock and restarts: the vault key stays in a keychain item that only Thyra reads without a prompt, and Thyra gives it only to the thyra-vault it came from (checked by code signature). `auto_lock_after` (seconds of inactivity) and `lock_on_sleep` lock sooner; both are off by default. `passwords:lock` locks and removes the kept key. The browser extension fills with ⌘↩ and needs no prompt when a signed Chromium browser started its host; any other caller gets a Touch ID prompt (`browser_confirm = true` prompts for the browser too). For a compromised key, use the vault CLI’s `recover NEW_DIRECTORY` command to create a fresh key and sync identity; changing the master password alone does not revoke a stolen key.
-
-**Audit actions.** On an individual password in `passwords:audit`, open `⌘K` for **Dismiss from Audit** (`⌘⇧D`) or **Set as Guaranteed Current** (`⌘⇧G`). Dismissal keeps the password saved; `passwords:search` offers **Restore to Audit**. Confirmation records your assertion, ranks it before guesses, and leaves weakness/reuse warnings active. Reviews are encrypted and synced, and expire when credentials change.
-
-### thyra-transcribe
-
-| Commands | Use |
-| --- | --- |
-| `transcribe:record`, `transcribe:history`, `transcribe:models` | Dictate, browse past transcripts, or check model downloads. |
+A command that is left out keeps its hotkey. The search puts names that begin with the text first, then
+names with a word that begins with it, then the rest; what you use often comes first within each group.
 
 ## Configuration
 
@@ -185,8 +169,8 @@ records as one JSON array to stdout. Keep diagnostic messages on stderr.
 return {{
     title = "Thyra", symbol = "link",
     actions = {
-        {title = "Open Repository", url = "https://github.com/SylvanFranklin/thyra"},
-        {title = "Copy Install Command", copy = "brew install --cask thyra"}
+        {title = "Open Repository", url = "https://example.org/thyra"},
+        {title = "Copy Install Command", copy = "make install"}
     }
 }}
 ```
@@ -197,18 +181,16 @@ input out of shell commands such as `os.execute`.
 ## Development
 
 ```sh
-git clone https://github.com/SylvanFranklin/thyra.git
-cd thyra
 make setup
 make run
 ```
 
 Run `make setup` in each new worktree to check out the pinned Lua library.
-[Plugins](#plugins) are separate programs: the launcher builds and passes its tests without them.
 
 | Command | Use |
 | --- | --- |
 | `make check` | Validate the config and print its path. |
 | `make test`, `make bench` | Run tests or measure launcher performance on your Mac. |
-| `make install` | Integrate the current branch into local `main`, build, install, and restart. |
+| `make install` | Build, install to `/Applications` and restart. |
+| `make icon` | Draw the app icon again from `scripts/draw-icon.swift`. |
 | `make watch` | Reinstall after source changes. |
