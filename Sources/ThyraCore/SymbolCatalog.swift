@@ -136,63 +136,219 @@ public struct SymbolCatalog: Sendable {
         var isToneVariant: Bool { !tones.isEmpty && !base.isEmpty }
     }
 
-    /// Every assigned, printable scalar that has a name, kept as bytes: "<name> <hex>\n" for each, in order.
+    /// Every assigned, printable scalar that has a name, kept as flat bytes:
+    /// header (24 B) + starts (N×Int32) + nameEnds (N×Int32) + scalars (N×UInt32) + haystack ("<name> <hex>\n").
+    /// Cached on disk and mapped read-only so the table takes no dirty memory even while in use.
     private struct NamedTable: Sendable {
-        var haystack: [UInt8] = []
-        var starts: [Int32] = []
-        var nameEnds: [Int32] = []
-        var scalars: [UInt32] = []
+        private static let magic: UInt64 = 0x5448_5952_554E_4931 // "THYRUNI1"
+        private static let headerSize = 24
+
+        let data: Data
+        let count: Int
+        let startsOffset: Int
+        let nameEndsOffset: Int
+        let scalarsOffset: Int
+        let haystackOffset: Int
+        let haystackCount: Int
+
+        init?(mapped data: Data, curatedHash: UInt64) {
+            guard data.count >= Self.headerSize else { return nil }
+            let header = data.withUnsafeBytes { raw -> (UInt64, UInt32, UInt32, UInt64) in
+                (
+                    UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: UInt64.self)),
+                    UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self)),
+                    UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 12, as: UInt32.self)),
+                    UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: 16, as: UInt64.self)),
+                )
+            }
+            guard header.0 == Self.magic, header.3 == curatedHash else { return nil }
+            let n = Int(header.1), h = Int(header.2)
+            let expected = Self.headerSize + n * 12 + h
+            guard n >= 0, h >= 0, data.count == expected else { return nil }
+            self.data = data
+            self.count = n
+            self.startsOffset = Self.headerSize
+            self.nameEndsOffset = Self.headerSize + n * 4
+            self.scalarsOffset = Self.headerSize + n * 8
+            self.haystackOffset = Self.headerSize + n * 12
+            self.haystackCount = h
+        }
+
+        @inline(__always)
+        func start(_ i: Int) -> Int {
+            data.withUnsafeBytes { Int(Int32(littleEndian: $0.loadUnaligned(fromByteOffset: startsOffset + i * 4, as: Int32.self))) }
+        }
+
+        @inline(__always)
+        func nameEnd(_ i: Int) -> Int {
+            data.withUnsafeBytes { Int(Int32(littleEndian: $0.loadUnaligned(fromByteOffset: nameEndsOffset + i * 4, as: Int32.self))) }
+        }
+
+        @inline(__always)
+        func scalar(_ i: Int) -> UInt32 {
+            data.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: scalarsOffset + i * 4, as: UInt32.self)) }
+        }
 
         func entry(_ i: Int) -> Entry {
-            let scalar = Unicode.Scalar(scalars[i])!
-            let name = String(decoding: haystack[Int(starts[i])..<Int(nameEnds[i])], as: UTF8.self)
-            return Entry(glyph: String(Character(scalar)), name: name, codePoints: SymbolCatalog.codeText(scalars[i]))
+            let value = scalar(i)
+            let s = Unicode.Scalar(value)!
+            let from = haystackOffset + start(i), to = haystackOffset + nameEnd(i)
+            let name = data.withUnsafeBytes { raw in
+                String(decoding: UnsafeRawBufferPointer(rebasing: raw[from..<to]), as: UTF8.self)
+            }
+            return Entry(glyph: String(Character(s)), name: name, codePoints: SymbolCatalog.codeText(value))
         }
 
         func index(of value: UInt32) -> Int? {
-            var low = 0, high = scalars.count
-            while low < high {
-                let mid = (low + high) / 2
-                if scalars[mid] < value { low = mid + 1 } else { high = mid }
+            data.withUnsafeBytes { raw in
+                var low = 0, high = count
+                while low < high {
+                    let mid = (low + high) / 2
+                    let midVal = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: scalarsOffset + mid * 4, as: UInt32.self))
+                    if midVal < value { low = mid + 1 } else { high = mid }
+                }
+                guard low < count else { return nil }
+                let found = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: scalarsOffset + low * 4, as: UInt32.self))
+                return found == value ? low : nil
             }
-            return low < scalars.count && scalars[low] == value ? low : nil
+        }
+
+        func isExactName(_ i: Int, phrase: [UInt8]) -> Bool {
+            data.withUnsafeBytes { raw in
+                let s = Int(Int32(littleEndian: raw.loadUnaligned(fromByteOffset: startsOffset + i * 4, as: Int32.self)))
+                let e = Int(Int32(littleEndian: raw.loadUnaligned(fromByteOffset: nameEndsOffset + i * 4, as: Int32.self)))
+                guard e - s == phrase.count else { return false }
+                let slice = UnsafeRawBufferPointer(rebasing: raw[(haystackOffset + s)..<(haystackOffset + e)])
+                return slice.elementsEqual(phrase)
+            }
+        }
+
+        func withHaystackAndStarts<R>(_ body: (UnsafeRawBufferPointer, Int, (Int) -> Int) -> R) -> R {
+            data.withUnsafeBytes { raw in
+                let hay = UnsafeRawBufferPointer(rebasing: raw[haystackOffset..<(haystackOffset + haystackCount)])
+                let base = startsOffset
+                return body(hay, count) { i in
+                    Int(Int32(littleEndian: raw.loadUnaligned(fromByteOffset: base + i * 4, as: Int32.self)))
+                }
+            }
+        }
+
+        private static func curatedHash() -> UInt64 {
+            var h: UInt64 = 14_695_981_039_346_656_037
+            for b in SymbolData.common.utf8 { h = (h ^ UInt64(b)) &* 1_099_511_628_211 }
+            return h
+        }
+
+        private static func cacheURL() -> URL {
+            let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("thyra", isDirectory: true)
+            let os = ProcessInfo.processInfo.operatingSystemVersionString
+                .map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" ? $0 : "_" }
+            return base.appendingPathComponent("unicode-named-v1-\(String(os)).bin")
+        }
+
+        static func loadOrBuild(common: [IndexedEntry]) -> NamedTable {
+            let hash = curatedHash()
+            let url = cacheURL()
+            if let mapped = try? Data(contentsOf: url, options: .mappedIfSafe),
+               let table = NamedTable(mapped: mapped, curatedHash: hash) {
+                return table
+            }
+            let built = buildData(common: common, curatedHash: hash)
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try built.write(to: url, options: .atomic)
+                if let mapped = try? Data(contentsOf: url, options: .mappedIfSafe),
+                   let table = NamedTable(mapped: mapped, curatedHash: hash) {
+                    return table
+                }
+            } catch { }
+            return NamedTable(mapped: built, curatedHash: hash)!
+        }
+
+        static func buildData(common: [IndexedEntry], curatedHash: UInt64) -> Data {
+            let curated = Set(common.compactMap { $0.entry.glyph.unicodeScalars.count == 1 ? $0.entry.glyph.unicodeScalars.first!.value : nil })
+            var haystack: [UInt8] = []
+            haystack.reserveCapacity(6_000_000)
+            var starts: [Int32] = []
+            starts.reserveCapacity(160_000)
+            var nameEnds: [Int32] = []
+            nameEnds.reserveCapacity(160_000)
+            var scalars: [UInt32] = []
+            scalars.reserveCapacity(160_000)
+            let hexDigits: [UInt8] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]
+            var hexBuf: [UInt8] = [0, 0, 0, 0, 0, 0]
+
+            for value in UInt32(0x20)...0x10FFFF {
+                guard let scalar = Unicode.Scalar(value) else { continue }
+                let properties = scalar.properties
+                switch properties.generalCategory {
+                case .control, .surrogate, .privateUse, .unassigned, .format, .lineSeparator, .paragraphSeparator:
+                    continue
+                default:
+                    break
+                }
+                if curated.contains(value) { continue }
+                guard let name = properties.name else { continue }
+                let entryStart = haystack.count
+                starts.append(Int32(entryStart))
+                var separator = false
+                for byte in name.utf8 {
+                    switch byte {
+                    case 65...90:
+                        if separator { haystack.append(32) }
+                        haystack.append(byte | 32)
+                        separator = false
+                    case 97...122, 48...57:
+                        if separator { haystack.append(32) }
+                        haystack.append(byte)
+                        separator = false
+                    default:
+                        separator = haystack.count > entryStart
+                    }
+                }
+                nameEnds.append(Int32(haystack.count))
+                haystack.append(32)
+                var v = value
+                var len = 0
+                repeat {
+                    hexBuf[len] = hexDigits[Int(v & 0xF)]
+                    v >>= 4
+                    len += 1
+                } while v != 0
+                while len > 0 {
+                    len -= 1
+                    haystack.append(hexBuf[len])
+                }
+                haystack.append(10)
+                scalars.append(value)
+            }
+
+            let n = scalars.count, h = haystack.count
+            var out = Data(count: Self.headerSize + n * 12 + h)
+            out.withUnsafeMutableBytes { raw in
+                let base = raw.baseAddress!
+                var m = Self.magic.littleEndian
+                memcpy(base, &m, 8)
+                var c = UInt32(n).littleEndian
+                memcpy(base + 8, &c, 4)
+                var hl = UInt32(h).littleEndian
+                memcpy(base + 12, &hl, 4)
+                var ch = curatedHash.littleEndian
+                memcpy(base + 16, &ch, 8)
+                _ = starts.withUnsafeBytes { memcpy(base + Self.headerSize, $0.baseAddress!, n * 4) }
+                _ = nameEnds.withUnsafeBytes { memcpy(base + Self.headerSize + n * 4, $0.baseAddress!, n * 4) }
+                _ = scalars.withUnsafeBytes { memcpy(base + Self.headerSize + n * 8, $0.baseAddress!, n * 4) }
+                _ = haystack.withUnsafeBytes { memcpy(base + Self.headerSize + n * 12, $0.baseAddress!, h) }
+            }
+            return out
         }
     }
 
     private static let emoji = SymbolData.emoji.split(separator: "\n").map(IndexedEntry.init)
     private static let common = SymbolData.common.split(separator: "\n").map(IndexedEntry.init)
-    /// Made once, when first used.
-    private static let named: NamedTable = {
-        let skipped: Set<Unicode.GeneralCategory> = [.control, .surrogate, .privateUse, .unassigned, .format,
-                                                     .lineSeparator, .paragraphSeparator]
-        let curated = Set(common.compactMap { $0.entry.glyph.unicodeScalars.count == 1 ? $0.entry.glyph.unicodeScalars.first!.value : nil })
-        var table = NamedTable()
-        table.haystack.reserveCapacity(6_000_000)
-        for value in UInt32(0x20)...0x10FFFF where !curated.contains(value) {
-            guard let scalar = Unicode.Scalar(value) else { continue }
-            let properties = scalar.properties
-            guard !skipped.contains(properties.generalCategory), let name = properties.name else { continue }
-            table.starts.append(Int32(table.haystack.count))
-            // Unicode character names use ASCII letters, digits, and separators.
-            var separator = false
-            for byte in name.utf8 {
-                switch byte {
-                case 65...90, 97...122, 48...57:
-                    if separator { table.haystack.append(32) }
-                    table.haystack.append(byte >= 65 ? byte | 32 : byte)
-                    separator = false
-                default:
-                    separator = table.haystack.count > Int(table.starts.last!)
-                }
-            }
-            table.nameEnds.append(Int32(table.haystack.count))
-            table.haystack.append(32)
-            table.haystack.append(contentsOf: String(value, radix: 16).utf8)
-            table.haystack.append(10)
-            table.scalars.append(value)
-        }
-        return table
-    }()
+    /// Made once, when first used, and mapped read-only from disk.
+    private static let named: NamedTable = NamedTable.loadOrBuild(common: common)
 
     private let ordered: [IndexedEntry]
     /// The search text of every entry of ordered, each ended by a newline, for one fast scan per term.
@@ -202,7 +358,7 @@ public struct SymbolCatalog: Sendable {
     private let byGlyph: [String: Int]
     private let preferredNames: [String: String]
 
-    private var count: Int { ordered.count + (named?.scalars.count ?? 0) }
+    private var count: Int { ordered.count + (named?.count ?? 0) }
 
     private func entry(_ index: Int) -> Entry {
         index < ordered.count ? ordered[index].entry : named!.entry(index - ordered.count)
@@ -252,38 +408,41 @@ public struct SymbolCatalog: Sendable {
 
     /// Indexes into starts of the texts in haystack that have every term.
     private static func matches(_ terms: [Substring], _ haystack: [UInt8], _ starts: [Int32]) -> [Int] {
+        haystack.withUnsafeBytes { hay in
+            matches(terms, hay: hay, rowCount: starts.count) { Int(starts[$0]) }
+        }
+    }
+
+    private static func matches(_ terms: [Substring], hay: UnsafeRawBufferPointer, rowCount: Int, startOf: (Int) -> Int) -> [Int] {
+        guard rowCount > 0 else { return [] }
         var found: [Int]?
         for term in terms {
             let needle = Array(term.utf8)
             if let candidates = found {
-                found = haystack.withUnsafeBytes { hay in
-                    needle.withUnsafeBytes { pin in
-                        candidates.filter { index in
-                            let start = Int(starts[index])
-                            let end = index + 1 < starts.count ? Int(starts[index + 1]) : hay.count
-                            return memmem(hay.baseAddress! + start, end - start, pin.baseAddress!, pin.count) != nil
-                        }
+                found = needle.withUnsafeBytes { pin in
+                    candidates.filter { index in
+                        let start = startOf(index)
+                        let end = index + 1 < rowCount ? startOf(index + 1) : hay.count
+                        return memmem(hay.baseAddress! + start, end - start, pin.baseAddress!, pin.count) != nil
                     }
                 }
                 if found!.isEmpty { break }
                 continue
             }
             var hits: [Int] = []
-            haystack.withUnsafeBytes { hay in
-                needle.withUnsafeBytes { pin in
-                    var row = 0
-                    var at = 0
-                    while let offset = ByteSearch.first(pin, in: hay, from: at) {
-                        var low = row, high = starts.count - 1
-                        if low == high || Int(starts[low + 1]) > offset { high = low }
-                        while low < high {
-                            let mid = (low + high + 1) / 2
-                            if Int(starts[mid]) <= offset { low = mid } else { high = mid - 1 }
-                        }
-                        hits.append(low)
-                        row = low + 1
-                        at = low + 1 < starts.count ? Int(starts[low + 1]) : hay.count
+            needle.withUnsafeBytes { pin in
+                var row = 0
+                var at = 0
+                while let offset = ByteSearch.first(pin, in: hay, from: at) {
+                    var low = row, high = rowCount - 1
+                    if low == high || startOf(low + 1) > offset { high = low }
+                    while low < high {
+                        let mid = (low + high + 1) / 2
+                        if startOf(mid) <= offset { low = mid } else { high = mid - 1 }
                     }
+                    hits.append(low)
+                    row = low + 1
+                    at = low + 1 < rowCount ? startOf(low + 1) : hay.count
                 }
             }
             found = hits
@@ -317,7 +476,12 @@ public struct SymbolCatalog: Sendable {
             terms.swapAt(0, longest)
         }
         var found = Self.matches(terms, haystack, starts)
-        if let named { found += Self.matches(terms, named.haystack, named.starts).map { $0 + ordered.count } }
+        if let named {
+            let namedHits = named.withHaystackAndStarts { hay, count, startOf in
+                Self.matches(terms, hay: hay, rowCount: count, startOf: startOf)
+            }
+            found += namedHits.map { $0 + ordered.count }
+        }
         var exact: [Int32] = []
         var matching: [Int32] = []
         for index in found where index != glyph {
@@ -326,9 +490,7 @@ public struct SymbolCatalog: Sendable {
                 let item = ordered[index]
                 isExact = item.name == phrase || preferredNames[item.entry.glyph] == phrase
             } else {
-                let table = named!, i = index - ordered.count
-                let start = Int(table.starts[i]), end = Int(table.nameEnds[i])
-                isExact = end - start == phraseBytes.count && table.haystack[start..<end].elementsEqual(phraseBytes)
+                isExact = named!.isExactName(index - ordered.count, phrase: phraseBytes)
             }
             if isExact {
                 exact.append(Int32(index))

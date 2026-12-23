@@ -15,15 +15,10 @@ final class SymbolsExtension: LauncherExtension {
         let next = try SymbolPickerSettings(settings)
         if self.settings?.skinTone != next.skinTone { catalogs[.emoji] = nil }
         self.settings = next
-        // The Unicode catalog takes a moment to make; make it before symbols:unicode first opens.
-        if catalogs[.unicode] == nil {
-            Task.detached(priority: .utility) {
-                let catalog = SymbolCatalog(.unicode)
-                await MainActor.run { [weak self] in
-                    if let self, catalogs[.unicode] == nil { catalogs[.unicode] = catalog }
-                }
-            }
-        }
+    }
+
+    func panelDidClose() {
+        catalogs.removeValue(forKey: .unicode)
     }
 
     var commands: [Command] {
