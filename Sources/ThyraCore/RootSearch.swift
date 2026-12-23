@@ -16,14 +16,31 @@ public struct RootSearch: Sendable {
     private let edges: [Int]
     /// Length of each shown name, the tie-break between equal scores.
     private let lengths: [Int]
-    /// A bit for each byte modulo 64. A missing bit rules an item out before anything is compared.
+    /// A bit for each byte modulo 64 across shown and hidden. A missing bit rules an item out first.
     private let masks: [UInt64]
+    /// Narrower bitmasks consulted only after `masks[i]` passes.
+    private struct Filter: Sendable {
+        let shownMask: UInt64
+        let shownStarts: UInt64
+        let hiddenMask: UInt64
+        let hiddenStarts: UInt64
+        let hiddenBigrams: UInt64
+    }
+    private let filters: [Filter]
+
+    @inline(__always)
+    private static func bigramBit(_ a: UInt8, _ b: UInt8) -> UInt64 {
+        1 &<< ((UInt64(a) &* 31 &+ UInt64(b)) & 63)
+    }
 
     public init(shown: [String], hidden: [String]) {
         count = shown.count
         var bytes: [UInt8] = [], begins: [Bool] = [], edges = [0], masks: [UInt64] = []
+        var filters: [Filter] = []
+        filters.reserveCapacity(shown.count)
+        masks.reserveCapacity(shown.count)
         for (name, words) in zip(shown, hidden) {
-            let start = bytes.count
+            let shownStart = bytes.count
             for text in [name, words] {
                 var before: FileSearch.Sign?
                 if text.utf8.allSatisfy({ $0 < 0x80 }) {
@@ -44,9 +61,28 @@ public struct RootSearch: Sendable {
                 }
                 edges.append(bytes.count)
             }
-            masks.append(bytes[start...].reduce(0) { $0 | 1 &<< UInt64($1) })
+            let shownEnd = edges[edges.count - 2]
+            let hiddenEnd = bytes.count
+            var sMask: UInt64 = 0, sStarts: UInt64 = 0
+            for j in shownStart..<shownEnd {
+                let bit = UInt64(1) &<< UInt64(bytes[j])
+                sMask |= bit
+                if begins[j] { sStarts |= bit }
+            }
+            var hMask: UInt64 = 0, hStarts: UInt64 = 0, hBigrams: UInt64 = 0
+            for j in shownEnd..<hiddenEnd {
+                let bit = UInt64(1) &<< UInt64(bytes[j])
+                hMask |= bit
+                if begins[j] {
+                    hStarts |= bit
+                    if j + 1 < hiddenEnd { hBigrams |= Self.bigramBit(bytes[j], bytes[j + 1]) }
+                }
+            }
+            masks.append(sMask | hMask)
+            filters.append(Filter(shownMask: sMask, shownStarts: sStarts,
+                                  hiddenMask: hMask, hiddenStarts: hStarts, hiddenBigrams: hBigrams))
         }
-        (self.bytes, self.begins, self.edges, self.masks) = (bytes, begins, edges, masks)
+        (self.bytes, self.begins, self.edges, self.masks, self.filters) = (bytes, begins, edges, masks, filters)
         lengths = shown.map { min($0.utf8.count, 0xFFFFF) }
     }
 
@@ -55,23 +91,42 @@ public struct RootSearch: Sendable {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 
+    /// Trims leading/trailing whitespace and folds case/diacritics; pure ASCII avoids Foundation/ICU.
+    static func queryBytes(_ query: String) -> [UInt8] {
+        if query.utf8.allSatisfy({ $0 < 0x80 }) {
+            var q: [UInt8] = []
+            q.reserveCapacity(query.utf8.count)
+            for b in query.utf8 { q.append(b >= 0x41 && b <= 0x5A ? b | 0x20 : b) }
+            while let last = q.last, last == 0x20 || last == 0x09 { q.removeLast() }
+            let lead = q.prefix { $0 == 0x20 || $0 == 0x09 }.count
+            if lead > 0 { q.removeFirst(lead) }
+            return q
+        }
+        return Array(Self.folded(query.trimmingCharacters(in: .whitespaces)).utf8)
+    }
+
     /// The items that fit the query, best first; equal ones by the length of their names, then in the
     /// list's order. `boost` is empty or holds a bonus below 1000 for each item, so how often something is
     /// used decides only among those that fit equally well.
     public func rank(_ query: String, boost: [Int] = [], anyWordOrder: Bool = Fuzzy.anyWordOrder) -> [Int] {
-        let q = Array(Self.folded(query.trimmingCharacters(in: .whitespaces)).utf8)
+        let q = Self.queryBytes(query)
         guard !q.isEmpty else { return [] }
-        let words = anyWordOrder ? q.split(separator: 0x20).map(Array.init) : []
+        let words: [[UInt8]] = anyWordOrder && q.contains(0x20) ? q.split(separator: 0x20).map(Array.init) : []
         let required = Fuzzy.requiredBytes(q)
+        let qFirst = q[0]
+        let qFirstBit: UInt64 = qFirst == 0x20 ? 0 : (1 &<< UInt64(qFirst))
+        let qBigram: UInt64 = (q.count >= 2 && qFirst != 0x20 && q[1] != 0x20) ? Self.bigramBit(qFirst, q[1]) : 0
+        let wordsStartMask: UInt64 = words.count > 1 ? words.reduce(0) { $0 | (1 &<< UInt64($1[0])) } : 0
         // One sortable word per hit: inverted score, then length, then position in the list.
         var keys: [UInt64] = []
         bytes.withUnsafeBufferPointer { bytes in
             begins.withUnsafeBufferPointer { begins in
                 q.withUnsafeBufferPointer { q in
                     for i in 0..<count where masks[i] & required == required {
+                        let f = filters[i]
                         let shown = Text(bytes, begins, edges[2 * i]..<edges[2 * i + 1])
                         let hidden = Text(bytes, begins, edges[2 * i + 1]..<edges[2 * i + 2])
-                        guard var score = Self.score(q, words, shown, hidden) else { continue }
+                        guard var score = Self.score(q, words, required, qFirstBit, qBigram, wordsStartMask, f, shown, hidden) else { continue }
                         if !boost.isEmpty { score += min(boost[i], 990) }
                         keys.append(UInt64(0xFFFF - score) << 44 | UInt64(lengths[i]) << 24 | UInt64(i))
                     }
@@ -82,17 +137,27 @@ public struct RootSearch: Sendable {
         return keys.map { Int($0 & 0xFF_FFFF) }
     }
 
-    private static func score(_ q: UnsafeBufferPointer<UInt8>, _ words: [[UInt8]], _ shown: Text, _ hidden: Text) -> Int? {
-        switch shown.place(of: q) {
-        case .beginning: return 3000
-        case .word: return 2000
-        case .inside: return 1000
-        case nil: break
+    @inline(__always)
+    private static func score(_ q: UnsafeBufferPointer<UInt8>, _ words: [[UInt8]], _ required: UInt64,
+                              _ qFirstBit: UInt64, _ qBigram: UInt64, _ wordsStartMask: UInt64,
+                              _ f: Filter, _ shown: Text, _ hidden: Text) -> Int? {
+        if f.shownMask & required == required {
+            switch shown.place(of: q) {
+            case .beginning: return 3000
+            case .word: return 2000
+            case .inside: return 1000
+            case nil: break
+            }
+            if (qFirstBit == 0 || f.shownStarts & qFirstBit != 0), shown.fits(leavingOut: q) { return 3 }
         }
-        if shown.fits(leavingOut: q) { return 3 }
-        if hidden.hasWord(q) { return 2 }
+        if f.hiddenMask & required == required,
+           (qFirstBit == 0 || f.hiddenStarts & qFirstBit != 0),
+           (qBigram == 0 || f.hiddenBigrams & qBigram != 0),
+           hidden.hasWord(q) { return 2 }
         // Each typed word begins a word, shown or not, in any order.
-        if words.count > 1, words.allSatisfy({ $0.withUnsafeBufferPointer { shown.hasWord($0) || hidden.hasWord($0) } }) { return 1 }
+        if words.count > 1,
+           (f.shownStarts | f.hiddenStarts) & wordsStartMask == wordsStartMask,
+           words.allSatisfy({ $0.withUnsafeBufferPointer { shown.hasWord($0) || hidden.hasWord($0) } }) { return 1 }
         return nil
     }
 
@@ -112,25 +177,49 @@ public struct RootSearch: Sendable {
         /// The best place the text is at. A typed space also stands for : - _ . or /
         @inline(__always)
         func place(of q: UnsafeBufferPointer<UInt8>) -> Place? {
+            let qCount = q.count, limit = bytes.count - qCount
+            guard limit >= 0 else { return nil }
+            let first = q[0]
             var found: Place?
             var i = 0
-            while i <= bytes.count - q.count {
-                if isAt(i, q) {
-                    if i == 0 { return .beginning }
-                    if begins[i] { return .word }
-                    found = .inside
+            if first != 0x20 {
+                while i <= limit {
+                    if bytes[i] == first, isAtTail(i, q) {
+                        if i == 0 { return .beginning }
+                        if begins[i] { return .word }
+                        found = .inside
+                    }
+                    i += 1
                 }
-                i += 1
+            } else {
+                while i <= limit {
+                    if isAt(i, q) {
+                        if i == 0 { return .beginning }
+                        if begins[i] { return .word }
+                        found = .inside
+                    }
+                    i += 1
+                }
             }
             return found
         }
 
         @inline(__always)
         func hasWord(_ q: UnsafeBufferPointer<UInt8>) -> Bool {
+            let qCount = q.count, limit = bytes.count - qCount
+            guard limit >= 0 else { return false }
+            let first = q[0]
             var i = 0
-            while i <= bytes.count - q.count {
-                if begins[i], isAt(i, q) { return true }
-                i += 1
+            if first != 0x20 {
+                while i <= limit {
+                    if begins[i], bytes[i] == first, isAtTail(i, q) { return true }
+                    i += 1
+                }
+            } else {
+                while i <= limit {
+                    if begins[i], isAt(i, q) { return true }
+                    i += 1
+                }
             }
             return false
         }
@@ -138,6 +227,13 @@ public struct RootSearch: Sendable {
         @inline(__always)
         private func isAt(_ i: Int, _ q: UnsafeBufferPointer<UInt8>) -> Bool {
             var j = 0
+            while j < q.count, Fuzzy.same(q[j], bytes[i + j]) { j += 1 }
+            return j == q.count
+        }
+
+        @inline(__always)
+        private func isAtTail(_ i: Int, _ q: UnsafeBufferPointer<UInt8>) -> Bool {
+            var j = 1
             while j < q.count, Fuzzy.same(q[j], bytes[i + j]) { j += 1 }
             return j == q.count
         }
