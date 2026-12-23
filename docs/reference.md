@@ -31,6 +31,44 @@ Each kind of row has a switch in `config.toml`:
 A command that is left out keeps its hotkey. The search puts names that begin with the text first, then
 names with a word that begins with it, then the rest; what you use often comes first within each group.
 
+### Prefixes
+
+A kind of row with a prefix is in the list only after you type the prefix. All prefixes are empty at first,
+so everything is in the normal list.
+
+```toml
+[prefix]
+links = "/"
+files = "'"
+
+[prefix.commands]
+"script:lua:work-" = ";"
+```
+
+| You type | You see |
+| --- | --- |
+| `wall` | Apps and other commands, but no links, files or work commands |
+| `;` | All work commands |
+| `; wall` or `;wall` | Work commands that match `wall` |
+| `/ git` | Saved links that match `git` |
+| `'` | What to type, since files need a part of their name |
+| `12 * 8` | 96, because sums have no prefix |
+
+- `[prefix]` has `apps`, `mac_commands`, `launcher_commands`, `own_commands`, `links`, `web_addresses` and
+  `fallbacks`, and the extensions `files`, `system_settings`, `calculator`, `natural_calc`, `brew`, `steam`,
+  `rex`, `herdr` and `semantic`.
+- `[prefix.commands]` is for commands by the beginning of their ids, or for one command by its whole id. The
+  longest beginning that fits counts, before the kind of the command. An empty text puts them into the
+  normal list.
+- Kinds can share a prefix. When several prefixes fit the text, the longest counts. Capital letters don't matter.
+- A prefix that ends in a letter or a digit needs a space after it: `b` begins `b wget`, not `brave`.
+- A prefix that a sum can begin with, such as `-` or `2`, is refused, and so is one with a space at its
+  beginning or end. `thyra --check` says which.
+- What `[show]` or an extension's `enabled` turns off isn't behind its prefix either.
+- Fallbacks are in the list they belong to: the normal one, or behind their own prefix. They get the text
+  without the prefix.
+- The right of the search field names what a prefix searches. `thyra:prefixes` lists all of them.
+
 ## Configuration
 
 Open `thyra:settings` or edit `$XDG_CONFIG_HOME/thyra/config.toml`. To add a command that speaks the text you enter, add:

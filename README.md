@@ -44,6 +44,19 @@ labels = false                  # no "Application" and "Command" on the right
 hide = ["script:lua:work-"]     # nor any command whose id begins like this
 ```
 
+A kind of row can also wait behind a prefix, so that it's there when you want it and out of the way when
+you don't:
+
+```toml
+[prefix]
+links = "/"                     # `/ git` finds saved links, `/` alone lists all of them
+
+[prefix.commands]
+"script:lua:work-" = ";"        # `;` for the commands whose id begins like this
+```
+
+`git` alone then finds neither. **Prefixes** in the launcher lists the ones you have.
+
 Things that need another program or an account, such as Spotify, Steam or running coding agents, are off
 until you switch on their extension.
 
