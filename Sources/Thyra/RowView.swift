@@ -136,6 +136,9 @@ final class RowStyle {
     let ringSize: CGFloat
     /// Where each text's baseline sits below the top of the row.
     let titleBaseline: CGFloat, kindBaseline: CGFloat
+    /// Tight vertical bands for the title/alias patch and the right-side kind/keycaps patch.
+    let leftBandY: CGFloat, leftBandHeight: CGFloat
+    let rightBandY: CGFloat, rightBandHeight: CGFloat
     let caps: Keycaps
     let spinnerAppearance: NSAppearance?
 
@@ -204,6 +207,15 @@ final class RowStyle {
         titleBaseline = Self.baseline(font, lineHeight: titleHeight, in: a.rowHeight)
         kindBaseline = Self.baseline(kindFont, lineHeight: LauncherPanel.lineHeight(kindFont), in: a.rowHeight)
         caps = Keycaps(font: keyFont, textColor: NSColor(a.foreground), borderColor: NSColor(a.dimmed))
+        let aliasTop = ((a.rowHeight - aliasHeight) / 2).rounded()
+        let leftTop = max(0, min(floor(titleBaseline - font.ascender - 3), aliasTop - 1))
+        let leftBottom = min(a.rowHeight, max(ceil(titleBaseline - font.descender + 3), aliasTop + aliasHeight + 1))
+        leftBandY = leftTop
+        leftBandHeight = max(1, leftBottom - leftTop)
+        let rightTop = max(0, min(floor(kindBaseline - kindFont.ascender - 3), floor((a.rowHeight - caps.capHeight) / 2) - 2))
+        let rightBottom = min(a.rowHeight, max(ceil(kindBaseline - kindFont.descender + 3), ceil((a.rowHeight + caps.capHeight) / 2) + 2))
+        rightBandY = rightTop
+        rightBandHeight = max(1, rightBottom - rightTop)
         let bg = a.background
         spinnerAppearance = NSAppearance(named: 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b < 0.5 ? .darkAqua : .aqua)
     }
@@ -234,12 +246,22 @@ final class RowStyle {
     }
 }
 
-/// One result row, drawn in a single pass into a single layer: icon, title, key caps and kind.
+/// CALayer with implicit animations disabled without Swift-to-ObjC actions dictionary bridging.
+private final class NoActionLayer: CALayer {
+    override func action(forKey event: String) -> (any CAAction)? { nil }
+}
+
+/// One result row, drawn into tight patches: icon directly from the read-only mmap atlas, title/aliases
+/// on the left, and key caps and kind on the right.
 final class RowView: NSView {
     private let style: RowStyle
     private(set) var content = RowContent()
     /// Whether the layer shows something other than `content`.
     private var stale = true
+    /// The row's icon, pointing straight at its CGImage (0 dirty copy when backed by mmap IconCache).
+    private var iconLayer: CALayer?
+    /// Tight title + aliases patch.
+    private var titleLayer: CALayer?
     /// The key caps and kind, as a layer of their own against the right edge.
     private var right: CALayer?
     private var spinner: NSProgressIndicator?
@@ -474,27 +496,69 @@ final class RowView: NSView {
     }
 
     /// The row is drawn here into plain 8-bit pixels in the window's color space, which become the
-    /// layers' contents. A view drawing itself the usual way gets a backing store shared with the window
-    /// server, in a deep pixel format on a wide-color display: slower to draw into, and each update first
-    /// waits for the server to let go of the last one.
+    /// layers' contents. The icon uses its own CALayer directly (zero dirty copy for mmap atlas icons),
+    /// while the title/aliases and right patches allocate only their tight vertical ink bands.
     override func updateLayer() {
         guard stale, let layer, let window else { return }
-        let scale = window.backingScaleFactor, height = bounds.height
+        let scale = window.backingScaleFactor
         let space = window.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let l = layout(scale: scale)
         Self.draws += 1
         stale = false
         placeRing(l)
 
-        // The left patch is the view's own layer's contents.
-        let leftSize = CGSize(width: l.leftWidth, height: height)
-        let left = style.leftImage(content, title: l.title, size: leftSize, scale: scale) {
-            Self.pixels(width: l.leftWidth, height: height, scale: scale, space: space) { ctx in
-                drawLeft(l, in: ctx, scale: scale, ontoClear: true)
-            }
+        // Icon layer: displays the pre-rasterized CGImage directly without copying into a dirty bitmap.
+        if let image = content.image, !content.busy {
+            let icon = self.iconLayer ?? {
+                let made = NoActionLayer()
+                layer.addSublayer(made)
+                self.iconLayer = made
+                return made
+            }()
+            let f = iconFrame
+            let w = CGFloat(image.width) / scale, h = CGFloat(image.height) / scale
+            let x = ((f.midX - w / 2) * scale).rounded() / scale
+            let y = ((f.midY - h / 2) * scale).rounded() / scale
+            let frame = CGRect(x: x, y: y, width: w, height: h)
+            if icon.isHidden { icon.isHidden = false }
+            if icon.contentsScale != scale { icon.contentsScale = scale }
+            if icon.frame != frame { icon.frame = frame }
+            if icon.contents as AnyObject? !== image { icon.contents = image }
+        } else {
+            iconLayer?.isHidden = true
         }
-        if layer.contentsScale != scale { layer.contentsScale = scale }
-        if layer.contents as AnyObject? !== left { layer.contents = left }
+
+        // Tight title + aliases patch (excludes icon area and empty vertical padding).
+        let titleX = max(0, (l.titleX * scale).rounded(.down) / scale)
+        let titleWidth = max(0, l.leftWidth - titleX)
+        if titleWidth > 0, l.title != nil {
+            let titleNode = self.titleLayer ?? {
+                let made = NoActionLayer()
+                layer.addSublayer(made)
+                self.titleLayer = made
+                return made
+            }()
+            let bandY = style.leftBandY, bandH = style.leftBandHeight
+            let titleSize = CGSize(width: titleWidth, height: bandH)
+            let left = style.leftImage(content, title: l.title, size: titleSize, scale: scale) {
+                Self.pixels(width: titleWidth, height: bandH, scale: scale, space: space) { ctx in
+                    ctx.translateBy(x: -titleX, y: -bandY)
+                    ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                    if let title = l.title {
+                        ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
+                        CTLineDraw(title, ctx)
+                    }
+                    drawAliases(l, in: ctx)
+                }
+            }
+            if titleNode.isHidden { titleNode.isHidden = false }
+            if titleNode.contentsScale != scale { titleNode.contentsScale = scale }
+            let frame = CGRect(x: titleX, y: bandY, width: titleWidth, height: bandH)
+            if titleNode.frame != frame { titleNode.frame = frame }
+            if titleNode.contents as AnyObject? !== left { titleNode.contents = left }
+        } else {
+            titleLayer?.isHidden = true
+        }
 
         let rightWidth = bounds.width - l.rightX
         guard rightWidth > 0, l.kind != nil || !content.keys.isEmpty else {
@@ -502,22 +566,21 @@ final class RowView: NSView {
             return
         }
         let right = self.right ?? {
-            let made = CALayer()
-            // A bare layer animates every change unless told not to.
-            made.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "hidden": NSNull()]
+            let made = NoActionLayer()
             layer.addSublayer(made)
             self.right = made
             return made
         }()
-        let image = style.rightImage(content, size: bounds.size, scale: scale) {
-            Self.pixels(width: rightWidth, height: height, scale: scale, space: space) { ctx in
-                ctx.translateBy(x: -l.rightX, y: 0)
+        let rBandY = style.rightBandY, rBandH = style.rightBandHeight
+        let image = style.rightImage(content, size: CGSize(width: bounds.width, height: rBandH), scale: scale) {
+            Self.pixels(width: rightWidth, height: rBandH, scale: scale, space: space) { ctx in
+                ctx.translateBy(x: -l.rightX, y: -rBandY)
                 drawRight(l, in: ctx)
             }
         }
         if right.isHidden { right.isHidden = false }
         if right.contentsScale != scale { right.contentsScale = scale }
-        let frame = CGRect(x: l.rightX, y: 0, width: rightWidth, height: height)
+        let frame = CGRect(x: l.rightX, y: rBandY, width: rightWidth, height: rBandH)
         if right.frame != frame { right.frame = frame }
         if right.contents as AnyObject? !== image { right.contents = image }
     }
