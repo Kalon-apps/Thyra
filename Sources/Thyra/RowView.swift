@@ -8,6 +8,11 @@ final class LineCache {
     struct Line {
         let line: CTLine
         let width: CGFloat
+        /// Real glyph ink bounds relative to the line origin (y up: maxY above baseline, minY below).
+        let inkMinX: CGFloat
+        let inkMaxX: CGFloat
+        let inkMinY: CGFloat
+        let inkMaxY: CGFloat
     }
 
     private struct Key: Hashable {
@@ -28,11 +33,28 @@ final class LineCache {
         return attributes.count - 1
     }
 
+    private static func makeLine(_ made: CTLine) -> Line {
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(made, &ascent, &descent, nil))
+        let pathBounds = CTLineGetBoundsWithOptions(made, .useGlyphPathBounds)
+        let optBounds = CTLineGetBoundsWithOptions(made, .useOpticalBounds)
+        let langBounds = CTLineGetBoundsWithOptions(made, .includeLanguageExtents)
+        var minX: CGFloat = 0, maxX = width
+        var minY = -descent, maxY = ascent
+        for b in [pathBounds, optBounds, langBounds] where !b.isNull && !b.isEmpty {
+            minX = min(minX, b.minX)
+            maxX = max(maxX, b.maxX)
+            minY = min(minY, b.minY)
+            maxY = max(maxY, b.maxY)
+        }
+        return Line(line: made, width: width, inkMinX: minX, inkMaxX: maxX, inkMinY: minY, inkMaxY: maxY)
+    }
+
     func line(_ text: String, style: Int) -> Line {
         let key = Key(text: text, style: style, width: 0)
         if let hit = lines[key] { return hit }
         let made = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, text as CFString, attributes[style]))
-        return store(Line(line: made, width: CGFloat(CTLineGetTypographicBounds(made, nil, nil, nil))), for: key)
+        return store(Self.makeLine(made), for: key)
     }
 
     /// The line, ending in an ellipsis if it is wider than `width`.
@@ -43,7 +65,7 @@ final class LineCache {
         if let hit = lines[key] { return hit }
         let ellipsis = line("…", style: style).line
         let cut = CTLineCreateTruncatedLine(whole.line, Double(max(0, width)), .end, ellipsis) ?? ellipsis
-        return store(Line(line: cut, width: CGFloat(CTLineGetTypographicBounds(cut, nil, nil, nil))), for: key)
+        return store(Self.makeLine(cut), for: key)
     }
 
     private func store(_ line: Line, for key: Key) -> Line {
@@ -136,9 +158,6 @@ final class RowStyle {
     let ringSize: CGFloat
     /// Where each text's baseline sits below the top of the row.
     let titleBaseline: CGFloat, kindBaseline: CGFloat
-    /// Tight vertical bands for the title/alias patch and the right-side kind/keycaps patch.
-    let leftBandY: CGFloat, leftBandHeight: CGFloat
-    let rightBandY: CGFloat, rightBandHeight: CGFloat
     let caps: Keycaps
     let spinnerAppearance: NSAppearance?
 
@@ -148,6 +167,7 @@ final class RowStyle {
         let line: ObjectIdentifier
         let icon: ObjectIdentifier?
         let aliases: [String]
+        let origin: CGPoint
         let size: CGSize
         let scale: CGFloat
     }
@@ -157,6 +177,7 @@ final class RowStyle {
         let kindWidth: CGFloat
         let keys: [String]
         let badge: ObjectIdentifier?
+        let bandY: CGFloat
         let size: CGSize
         let scale: CGFloat
     }
@@ -170,19 +191,19 @@ final class RowStyle {
         rightImages.clear(keepingCapacity: keepingCapacity)
     }
 
-    func leftImage(_ c: RowContent, title: CTLine?, size: CGSize, scale: CGFloat, draw: () -> CGImage?) -> CGImage? {
+    func leftImage(_ c: RowContent, title: CTLine?, origin: CGPoint = .zero, size: CGSize, scale: CGFloat, draw: () -> CGImage?) -> CGImage? {
         guard cacheTitles, c.catalogItem, !c.busy, !c.working, let title else { return draw() }
         let key = LeftKey(line: ObjectIdentifier(title), icon: c.image.map(ObjectIdentifier.init),
-                          aliases: c.aliases, size: size, scale: scale)
+                          aliases: c.aliases, origin: origin, size: size, scale: scale)
         return leftImages.image(key, icon: c.image, line: title, draw: draw)
     }
 
-    func rightImage(_ c: RowContent, size: CGSize, scale: CGFloat, draw: () -> CGImage?) -> CGImage? {
+    func rightImage(_ c: RowContent, bandY: CGFloat = 0, size: CGSize, scale: CGFloat, draw: () -> CGImage?) -> CGImage? {
         // Only share the repeated app and command labels. One-off labels like file paths
         // and usernames would just displace these and stay in memory after their rows left.
         guard c.kind == ItemKind.application.label || c.kind == ItemKind.command.label else { return draw() }
         let key = RightKey(kind: c.kind, accent: c.kindAccent, kindWidth: c.kindWidth, keys: c.keys,
-                           badge: c.badge.map(ObjectIdentifier.init), size: size, scale: scale)
+                           badge: c.badge.map(ObjectIdentifier.init), bandY: bandY, size: size, scale: scale)
         return rightImages.image(key, icon: c.badge, draw: draw)
     }
 
@@ -207,15 +228,6 @@ final class RowStyle {
         titleBaseline = Self.baseline(font, lineHeight: titleHeight, in: a.rowHeight)
         kindBaseline = Self.baseline(kindFont, lineHeight: LauncherPanel.lineHeight(kindFont), in: a.rowHeight)
         caps = Keycaps(font: keyFont, textColor: NSColor(a.foreground), borderColor: NSColor(a.dimmed))
-        let aliasTop = ((a.rowHeight - aliasHeight) / 2).rounded()
-        let leftTop = max(0, min(floor(titleBaseline - font.ascender - 3), aliasTop - 1))
-        let leftBottom = min(a.rowHeight, max(ceil(titleBaseline - font.descender + 3), aliasTop + aliasHeight + 1))
-        leftBandY = leftTop
-        leftBandHeight = max(1, leftBottom - leftTop)
-        let rightTop = max(0, min(floor(kindBaseline - kindFont.ascender - 3), floor((a.rowHeight - caps.capHeight) / 2) - 2))
-        let rightBottom = min(a.rowHeight, max(ceil(kindBaseline - kindFont.descender + 3), ceil((a.rowHeight + caps.capHeight) / 2) + 2))
-        rightBandY = rightTop
-        rightBandHeight = max(1, rightBottom - rightTop)
         let bg = a.background
         spinnerAppearance = NSAppearance(named: 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b < 0.5 ? .darkAqua : .aqua)
     }
@@ -328,13 +340,15 @@ final class RowView: NSView {
     /// server) for the empty stretch between them.
     private struct Layout {
         var titleX: CGFloat = 0
-        var title: CTLine?
+        var titleLine: LineCache.Line?
+        var title: CTLine? { titleLine?.line }
         /// Where the alias boxes start, after the title.
         var aliasX: CGFloat = 0
         var ringX: CGFloat = 0
         /// Width of the left patch: up to the end of the title.
         var leftWidth: CGFloat = 0
-        var kind: CTLine?
+        var kindLine: LineCache.Line?
+        var kind: CTLine? { kindLine?.line }
         var kindX: CGFloat = 0
         var capsX: CGFloat = 0
         var capsY: CGFloat = 0
@@ -355,21 +369,22 @@ final class RowView: NSView {
         l.rightX = width
         if !c.kind.isEmpty {
             l.kindX = width - pad - c.kindWidth
-            l.kind = style.lines.line(c.kind, style: c.kindAccent ? style.kindAccent : style.kind, fitting: c.kindWidth - 4).line
+            let kl = style.lines.line(c.kind, style: c.kindAccent ? style.kindAccent : style.kind, fitting: c.kindWidth - 4)
+            l.kindLine = kl
             capsRight = l.kindX - pad * 2
             titleRight = l.kindX - pad
-            l.rightX = l.kindX
+            l.rightX = min(l.kindX, l.kindX + 2 + kl.inkMinX - 2)
         }
         if !c.keys.isEmpty {
             let size = style.caps.size(c.keys)
             l.capsX = capsRight - ceil(size.width)
             l.capsY = (style.rowHeight - size.height) / 2
             titleRight = l.capsX - pad
-            l.rightX = l.capsX
+            l.rightX = min(l.rightX, l.capsX)
             if c.badge != nil {
                 l.badgeX = l.capsX - pad / 2 - style.caps.capHeight
                 titleRight = l.badgeX - pad
-                l.rightX = l.badgeX
+                l.rightX = min(l.rightX, l.badgeX)
             }
         }
         // The alias boxes keep their room; the title is cut first, down to a third of its space.
@@ -377,7 +392,7 @@ final class RowView: NSView {
         let aliasRoom = c.aliases.isEmpty ? 0 : min(style.aliasesWidth(c.aliases), room * 2 / 3)
         // A label keeps 2pt clear on each side of its text.
         let title = style.lines.line(c.title, style: c.blockedAgent ? style.blocked : c.working ? style.working : style.title, fitting: room - aliasRoom)
-        l.title = title.line
+        l.titleLine = title
         l.aliasX = l.titleX + 2 + title.width
         let leftEnd = l.titleX + title.width + aliasRoom
         // Patches start and end on whole pixels, so the same pixels come out wherever a patch is put.
@@ -528,40 +543,83 @@ final class RowView: NSView {
             iconLayer?.isHidden = true
         }
 
-        // Tight title + aliases patch (excludes icon area and empty vertical padding).
-        let titleX = max(0, (l.titleX * scale).rounded(.down) / scale)
-        let titleWidth = max(0, l.leftWidth - titleX)
-        if titleWidth > 0, l.title != nil {
-            let titleNode = self.titleLayer ?? {
-                let made = NoActionLayer()
-                layer.addSublayer(made)
-                self.titleLayer = made
-                return made
-            }()
-            let bandY = style.leftBandY, bandH = style.leftBandHeight
-            let titleSize = CGSize(width: titleWidth, height: bandH)
-            let left = style.leftImage(content, title: l.title, size: titleSize, scale: scale) {
-                Self.pixels(width: titleWidth, height: bandH, scale: scale, space: space) { ctx in
-                    ctx.translateBy(x: -titleX, y: -bandY)
-                    ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                    if let title = l.title {
-                        ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
-                        CTLineDraw(title, ctx)
-                    }
-                    drawAliases(l, in: ctx)
+        // Tight title + aliases patch sized from the real CTLine glyph ink bounds (up to rowHeight).
+        if let titleLine = l.titleLine {
+            let drawX = l.titleX + 2
+            var minX = min(l.titleX, drawX + titleLine.inkMinX - 2)
+            var maxX = max(l.leftWidth, drawX + titleLine.inkMaxX + 2)
+            var minY = floor(style.titleBaseline - titleLine.inkMaxY - 2)
+            var maxY = ceil(style.titleBaseline - titleLine.inkMinY + 2)
+            if !content.aliases.isEmpty {
+                let aliasTop = ((style.rowHeight - style.aliasHeight) / 2).rounded()
+                let end = l.leftWidth - 2
+                var ax = l.aliasX
+                for alias in content.aliases {
+                    let al = style.lines.line(alias, style: style.alias)
+                    let aw = ceil(al.width) + style.aliasInset * 2
+                    ax += style.aliasGap
+                    guard ax + aw <= end else { break }
+                    minY = min(minY, aliasTop - 1, floor(style.aliasBaseline - al.inkMaxY - 2))
+                    maxY = max(maxY, aliasTop + style.aliasHeight + 1, ceil(style.aliasBaseline - al.inkMinY + 2))
+                    minX = min(minX, ax + style.aliasInset + al.inkMinX - 2)
+                    maxX = max(maxX, ax + style.aliasInset + al.inkMaxX + 2)
+                    ax += aw
                 }
             }
-            if titleNode.isHidden { titleNode.isHidden = false }
-            if titleNode.contentsScale != scale { titleNode.contentsScale = scale }
-            let frame = CGRect(x: titleX, y: bandY, width: titleWidth, height: bandH)
-            if titleNode.frame != frame { titleNode.frame = frame }
-            if titleNode.contents as AnyObject? !== left { titleNode.contents = left }
+            let titleX = max(0, (minX * scale).rounded(.down) / scale)
+            let titleRight = min(bounds.width, (maxX * scale).rounded(.up) / scale)
+            let titleWidth = max(0, titleRight - titleX)
+            let bandY = max(0, (minY * scale).rounded(.down) / scale)
+            let bandBottom = min(style.rowHeight, (maxY * scale).rounded(.up) / scale)
+            let bandH = max(0, bandBottom - bandY)
+            if titleWidth > 0, bandH > 0 {
+                let titleNode = self.titleLayer ?? {
+                    let made = NoActionLayer()
+                    layer.addSublayer(made)
+                    self.titleLayer = made
+                    return made
+                }()
+                let titleSize = CGSize(width: titleWidth, height: bandH)
+                let cacheOrigin = CGPoint(x: drawX - titleX, y: bandY)
+                let left = style.leftImage(content, title: titleLine.line, origin: cacheOrigin, size: titleSize, scale: scale) {
+                    Self.pixels(width: titleWidth, height: bandH, scale: scale, space: space) { ctx in
+                        ctx.translateBy(x: -titleX, y: -bandY)
+                        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                        ctx.textPosition = CGPoint(x: drawX, y: style.titleBaseline)
+                        CTLineDraw(titleLine.line, ctx)
+                        drawAliases(l, in: ctx)
+                    }
+                }
+                if titleNode.isHidden { titleNode.isHidden = false }
+                if titleNode.contentsScale != scale { titleNode.contentsScale = scale }
+                let frame = CGRect(x: titleX, y: bandY, width: titleWidth, height: bandH)
+                if titleNode.frame != frame { titleNode.frame = frame }
+                if titleNode.contents as AnyObject? !== left { titleNode.contents = left }
+            } else {
+                titleLayer?.isHidden = true
+            }
         } else {
             titleLayer?.isHidden = true
         }
 
         let rightWidth = bounds.width - l.rightX
-        guard rightWidth > 0, l.kind != nil || !content.keys.isEmpty else {
+        guard rightWidth > 0, l.kindLine != nil || !content.keys.isEmpty else {
+            right?.isHidden = true
+            return
+        }
+        var rMinY = style.rowHeight, rMaxY: CGFloat = 0
+        if let kindLine = l.kindLine {
+            rMinY = min(rMinY, floor(style.kindBaseline - kindLine.inkMaxY - 2))
+            rMaxY = max(rMaxY, ceil(style.kindBaseline - kindLine.inkMinY + 2))
+        }
+        if !content.keys.isEmpty {
+            rMinY = min(rMinY, floor((style.rowHeight - style.caps.capHeight) / 2) - 2)
+            rMaxY = max(rMaxY, ceil((style.rowHeight + style.caps.capHeight) / 2) + 2)
+        }
+        let rBandY = max(0, (rMinY * scale).rounded(.down) / scale)
+        let rBandBottom = min(style.rowHeight, (rMaxY * scale).rounded(.up) / scale)
+        let rBandH = max(0, rBandBottom - rBandY)
+        guard rBandH > 0 else {
             right?.isHidden = true
             return
         }
@@ -571,8 +629,7 @@ final class RowView: NSView {
             self.right = made
             return made
         }()
-        let rBandY = style.rightBandY, rBandH = style.rightBandHeight
-        let image = style.rightImage(content, size: CGSize(width: bounds.width, height: rBandH), scale: scale) {
+        let image = style.rightImage(content, bandY: rBandY, size: CGSize(width: rightWidth, height: rBandH), scale: scale) {
             Self.pixels(width: rightWidth, height: rBandH, scale: scale, space: space) { ctx in
                 ctx.translateBy(x: -l.rightX, y: -rBandY)
                 drawRight(l, in: ctx)

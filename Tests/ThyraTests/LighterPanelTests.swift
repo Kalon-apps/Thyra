@@ -244,4 +244,80 @@ import Testing
         monitor.trimThumbnails(keeping: 0)
         #expect(monitor.thumbnail(clip, points: 24, scale: 3) == nil)
     }
+
+    @Test func rowLayersPreserveTallGlyphInkInTitleAliasesAndRightSide() throws {
+        _ = NSApplication.shared
+        let samples = [
+            "zztall ﷺ لِلّٰهِ ٱلرَّحْمَٰنِ",
+            "zztall Ẫ Ǟ Ṩ̣̈ Å̂̃ g̣̈",
+            "zztall བསྒྲུབས་རྒྱུད",
+            "zztall ที่ปู่ฏฺฐู๊ ผู้ใหญ่",
+            "zztall ∑∫⎛⎝ ⟰ ｜漢字龘",
+        ]
+        for rowHeight in [24.0, 32.0, 48.0] {
+            var config = Config.standard
+            config.appearance.rowHeight = rowHeight
+            config.appearance.fontSize = 19
+            config.appearance.width = 640
+            config.appearance.height = 420
+            let panel = LauncherPanel(config: config)
+            let items: [PanelItem] = samples.map { text in
+                var item = PanelItem(title: text, kind: ItemKind(label: text, standalone: true)) {}
+                item.aliases = ["Å̂̃", "لِلّٰهِ"]
+                return item
+            }
+            let mode = PanelMode(name: "tall", placeholder: "") { _ in PanelResults(items) }
+            panel.preview(mode, query: "")
+            panel.displayIfNeeded()
+            CATransaction.flush()
+
+            let scale = panel.backingScaleFactor
+            let space = panel.pixelSpace
+            for i in 0..<min(items.count, panel.rows.count) {
+                let row = panel.rows[i]
+                guard !row.isHidden, let layer = row.layer else { continue }
+                let w = Int((row.bounds.width * scale).rounded())
+                let h = Int((row.bounds.height * scale).rounded())
+                var layerBytes = [UInt8](repeating: 0, count: w * h * 4)
+                var drawBytes = [UInt8](repeating: 0, count: w * h * 4)
+
+                layerBytes.withUnsafeMutableBytes { raw in
+                    let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                        bytesPerRow: w * 4, space: space, bitmapInfo: IconCache.bitmapInfo)!
+                    ctx.translateBy(x: 0, y: CGFloat(h))
+                    ctx.scaleBy(x: scale, y: -scale)
+                    layer.render(in: ctx)
+                }
+                drawBytes.withUnsafeMutableBytes { raw in
+                    let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                        bytesPerRow: w * 4, space: space, bitmapInfo: IconCache.bitmapInfo)!
+                    ctx.translateBy(x: 0, y: CGFloat(h))
+                    ctx.scaleBy(x: scale, y: -scale)
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+                    row.draw(row.bounds)
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+
+                // Every inked pixel drawn by full-height draw(_:) must appear in the layer patches.
+                var clippedPixels = 0
+                var clipMinX = w, clipMaxX = -1, clipMinY = h, clipMaxY = -1
+                for py in 0..<h {
+                    for px in 0..<w {
+                        let p = (py * w + px) * 4
+                        let drawAlpha = drawBytes[p + 3]
+                        let layerAlpha = layerBytes[p + 3]
+                        if drawAlpha > 10 && layerAlpha == 0 {
+                            clippedPixels += 1
+                            clipMinX = min(clipMinX, px); clipMaxX = max(clipMaxX, px)
+                            clipMinY = min(clipMinY, py); clipMaxY = max(clipMaxY, py)
+                        }
+                    }
+                }
+                let subframes = (layer.sublayers ?? []).map { "\($0.frame)" }.joined(separator: ", ")
+                #expect(clippedPixels == 0, "Row \(i) at rowHeight \(rowHeight) clipped \(clippedPixels) px at x=\(clipMinX)...\(clipMaxX) y=\(clipMinY)...\(clipMaxY) (w=\(w) h=\(h) scale=\(scale) sublayers=[\(subframes)])")
+            }
+            panel.dismiss(restoreFocus: false)
+        }
+    }
 }

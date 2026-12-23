@@ -215,10 +215,4 @@ final class KeycapsView: NSView {
             lastKey = key
         }
     }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        caps.draw(keys, at: NSPoint(x: 0, y: (bounds.height - caps.capHeight) / 2), in: ctx)
-    }
 }
