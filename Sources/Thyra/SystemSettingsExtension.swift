@@ -55,7 +55,7 @@ final class SystemSettingsExtension: LauncherExtension {
     /// Everything that fits. With nothing typed, the panes.
     private func found(in index: SystemSettings.Index, _ query: String) -> [PanelItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
-        let shown = text.isEmpty ? index.panes : index.search(text, limit: 200)
+        let shown = text.isEmpty ? index.entries.filter { $0.anchor == nil } : index.search(text, limit: 200)
         return shown.map { item($0, prefix: false) }
     }
 
@@ -72,7 +72,7 @@ final class SystemSettingsExtension: LauncherExtension {
         guard index == nil, !loading else { return }
         loading = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = SystemSettings.Index.loadCached()
+            let found = SystemSettings.Index(SystemSettings.load())
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.index = found
