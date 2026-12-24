@@ -35,7 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var hotKey: HotKey?
     var panel: LauncherPanel!
     var apps: [AppEntry] = [] {
-        didSet { catalogStore = nil }
+        // A command may show the icon of an app that came or went.
+        didSet { catalogStore = nil; cachedCommands = nil }
     }
     /// Reminder shortcuts per app path, imported from window manager configs plus [apps.shortcuts].
     var appShortcuts: [String: SuggestedShortcut] = [:] {

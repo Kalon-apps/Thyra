@@ -51,19 +51,22 @@ extension AppDelegate {
                 case .command(let c): config.commandAliases[c.id] ?? []
                 }
             }
-            // The id of a command is not shown when it has a title: it counts as hidden words, without the
-            // "script:lua:" that says only where the command is from.
-            let ids = hits.map { hit -> String in
-                guard case .command(let c) = hit, c.title != c.id else { return "" }
-                if c.id.hasPrefix("script:lua:") { return String(c.id.dropFirst("script:lua:".count)) }
-                if c.id.hasPrefix("script:") { return String(c.id.dropFirst("script:".count)) }
-                return c.id
-            }
-            let keys = hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
-            var descriptions: [String: String] = [:]
+            var descriptions: [String: String] = [:], words: [String: String] = [:]
             for (id, script) in Array(config.scripts) + Array(luaScripts) {
                 descriptions[ScriptCommand.commandID(id)] = script.semanticDescription
+                words[ScriptCommand.commandID(id)] = script.words.map { " " + $0 }
             }
+            // The id of a command is not shown when it has a title: it counts as hidden words, without the
+            // "script:lua:" that says only where the command is from. A command can bring more of them.
+            let ids = hits.map { hit -> String in
+                guard case .command(let c) = hit else { return "" }
+                let more = words[c.id] ?? ""
+                if c.title == c.id { return more }
+                if c.id.hasPrefix("script:lua:") { return c.id.dropFirst("script:lua:".count) + more }
+                if c.id.hasPrefix("script:") { return c.id.dropFirst("script:".count) + more }
+                return c.id + more
+            }
+            let keys = hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
             let indexByKey = Swift.Dictionary(keys.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
             var seen = Set<Int>()
             let fallbacks = config.search.fallbacks.compactMap { indexByKey["command:" + $0] }
@@ -221,6 +224,7 @@ extension AppDelegate {
         case .command(let c):
             let state = c.stateSymbol?()
             var row = PanelItem(title: c.stateTitle?() ?? c.title,
+                             iconPath: state == nil && config.commandSymbols[c.id] == nil ? c.iconPath : nil,
                              symbol: state ?? config.commandSymbols[c.id] ?? c.defaultSymbol ?? "?",
                              image: state == nil && config.commandSymbols[c.id] == nil ? c.image : nil,
                              kind: .command,

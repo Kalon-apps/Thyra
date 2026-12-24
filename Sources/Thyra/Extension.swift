@@ -21,6 +21,9 @@ struct Command {
     var defaultSymbol: String? = nil
     /// A picture shown instead of the symbol, e.g. a model's logo; a symbol set in [commands.symbols] wins.
     var image: NSImage? = nil
+    /// An app whose icon is shown instead of both, drawn and kept like the icon of the app's own row; a symbol
+    /// set in [commands.symbols] wins.
+    var iconPath: String? = nil
     /// The prefix of its id when it is not the extension's own, e.g. "ai" for thyra's agent commands.
     var scope: String? = nil
     let run: () -> Void

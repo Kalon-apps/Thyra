@@ -2,6 +2,9 @@ import Foundation
 
 public struct ScriptCommand: Equatable, Sendable {
     public static let prefix = "script:"
+    /// What a command may say about itself; anything else is refused. The app's Info.plist lists the same
+    /// words, so a program that writes commands can see what this version takes.
+    public static let keys = ["name", "description", "run", "symbol", "app", "words", "argument", "output", "cwd", "timeout", "confirm"]
 
     /// An override uses its original catalog key for hotkeys, usage and aliases.
     public static func commandID(_ key: String) -> String {
@@ -25,6 +28,10 @@ public struct ScriptCommand: Equatable, Sendable {
     public let cwd: String?
     public let timeout: TimeInterval
     public let confirm: Bool
+    /// The app whose icon it shows instead of its symbol: a path or a bundle identifier.
+    public var app: String? = nil
+    /// Words that find it although nobody sees them.
+    public var words: String? = nil
     public var isList: Bool { output == .items || output == .search }
     var lua: LuaCommands.Module? = nil
 
@@ -44,7 +51,6 @@ public struct ScriptCommand: Equatable, Sendable {
             }
             guard let table = scripts[id]?.table else { throw ConfigError("'\(path)' must be a table") }
 
-            let keys: Set<String> = ["name", "description", "run", "symbol", "argument", "output", "cwd", "timeout", "confirm"]
             if let unknown = table.keys.sorted().first(where: { !keys.contains($0) }) {
                 throw ConfigError("unknown script setting '\(path).\(unknown)'")
             }
@@ -79,7 +85,8 @@ public struct ScriptCommand: Equatable, Sendable {
             commands[id] = try ScriptCommand(name: string("name") ?? id, description: string("description"),
                                              run: run, symbol: string("symbol"),
                                              argument: string("argument"), output: output, cwd: string("cwd"),
-                                             timeout: timeout, confirm: read("confirm", as: \.bool, expected: "a boolean") ?? false)
+                                             timeout: timeout, confirm: read("confirm", as: \.bool, expected: "a boolean") ?? false,
+                                             app: string("app"), words: string("words"))
         }
         return commands
     }

@@ -23,6 +23,8 @@ import Testing
         confirm = true
         timeout = 2
         output = "copy"
+        app = "com.apple.finder"
+        words = "sockets"
         ]]
         error("only when invoked")
         """.write(to: file, atomically: true, encoding: .utf8)
@@ -36,6 +38,7 @@ import Testing
         #expect(script.semanticDescription == "Demo: List listening TCP ports")
         #expect(script.confirm && script.timeout == 2 && script.output == .copy)
         #expect(script.argument == "Text")
+        #expect(script.app == "com.apple.finder" && script.words == "sockets")
         try FileManager.default.removeItem(at: file)
         #expect(LuaCommands(configURL: config).scripts.isEmpty)
         try FileManager.default.removeItem(at: root)

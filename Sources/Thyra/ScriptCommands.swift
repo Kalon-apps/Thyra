@@ -30,10 +30,21 @@ final class ScriptCommands {
             if script.argument != nil && !script.isList { ask(id, script) }
             else { prepare(id, script, query: "") }
         }
+        command.iconPath = script.app.flatMap(Self.place(ofApp:))
         if script.argument != nil || script.isList {
             command.withText = { [unowned self] query in prepare(id, script, query: query) }
         }
         return command
+    }
+
+    /// Where an app is, by its path or its bundle identifier; nil when it is not on this Mac. Asked when the
+    /// list of commands is made, never while somebody types.
+    static func place(ofApp app: String) -> String? {
+        guard app.hasPrefix("/") || app.hasPrefix("~") else {
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: app)?.path
+        }
+        let path = (app as NSString).standardizingPath
+        return FileManager.default.fileExists(atPath: path) ? path : nil
     }
 
     private func symbol(_ id: String, _ script: ScriptCommand) -> String {

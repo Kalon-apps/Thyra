@@ -45,6 +45,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key><string>0.1.$BUILD</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>ThyraCommit</key><string>$COMMIT</string>
+  <key>ThyraCommandKeys</key><string>name description run symbol app words argument output cwd timeout confirm</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

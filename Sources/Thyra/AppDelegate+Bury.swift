@@ -54,7 +54,7 @@ extension AppDelegate {
             for id in config.buriedCommands.sorted() where matches(id) {
                 let c = known[id]
                 let symbol = config.commandSymbols[id] ?? c?.defaultSymbol ?? "?"
-                rows.append(PanelItem(title: id, symbol: symbol,
+                rows.append(PanelItem(title: id, iconPath: config.commandSymbols[id] == nil ? c?.iconPath : nil, symbol: symbol,
                                       image: config.commandSymbols[id] == nil ? c?.image : nil, kind: .command,
                                       keepsOpen: true, launchTitle: "Put Back") { [unowned self] in
                     panel.showStatus(unbury(.command(id)))

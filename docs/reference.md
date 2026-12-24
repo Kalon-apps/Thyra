@@ -108,6 +108,25 @@ run = "say -- {query}"
 argument = "text to speak"
 ```
 
+A command can show the icon of an app instead of a symbol. `app` takes the app's path or its bundle
+identifier. If the app isn't on your Mac, the command shows its `symbol`. `words` holds more words that find the
+command; they aren't shown:
+
+```toml
+[scripts.notes]
+name = "New Note"
+run = "open notes://"
+app = "com.apple.Notes"
+symbol = "note.text"
+words = "memo write down"
+```
+
+A symbol you set under `[commands.symbols]` shows instead of the app's icon. An app you install or remove
+counts the next time Thyra looks through your apps.
+
+Programs that write commands for Thyra can find the keys it takes under `ThyraCommandKeys` in the app's
+`Info.plist`. A version without that entry doesn't know `app` and `words` and refuses a command that has them.
+
 To group web links under one command, add a table under `[link_groups]`. The example below adds `work:search`, which lists its links. Type to filter them and press `Return` to open one:
 
 ```toml
@@ -186,7 +205,8 @@ Delete the file to remove the command. With `live_reload` on, saves take effect 
   enabled, Thyra sends the command name and description to your configured
   embeddings server. Editing the description updates the index on the next search.
   The same optional field works in `[scripts.<id>]` for shell commands.
-- The optional TOML header starts on the first line. It accepts `name`, `description`, `symbol`, `argument`
+- The optional TOML header starts on the first line. It accepts `name`, `description`, `symbol`, `app`
+  (the path or bundle identifier of an app whose icon it shows), `words` (hidden words that find it), `argument`
   (prompt label), `confirm`, `timeout` (seconds, default 30), `cwd` and `output`.
 - `thyra.query` holds the input verbatim or an empty string. `thyra.directory` is
   the commands folder. For shared code, put a module in `commands/lib/text.lua` and

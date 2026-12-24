@@ -57,6 +57,9 @@ import Testing
         ("[scripts.say]\nrun = 'true'\nconfirm = 'yes'", "'scripts.say.confirm' must be a boolean"),
         ("[scripts.say]\nrun = 'true'\nargument = true", "'scripts.say.argument' must be a string"),
         ("[scripts.say]\nrun = 'true'\ncwd = []", "'scripts.say.cwd' must be a string"),
+        ("[scripts.say]\nrun = 'true'\napp = 1", "'scripts.say.app' must be a string"),
+        ("[scripts.say]\nrun = 'true'\napp = ' '", "'scripts.say.app' must be a non-empty string"),
+        ("[scripts.say]\nrun = 'true'\nwords = ['speak']", "'scripts.say.words' must be a string"),
     ])
     func errors(pointToSetting: (String, String)) {
         let (toml, message) = pointToSetting
@@ -66,6 +69,14 @@ import Testing
         } catch {
             #expect(String(describing: error).hasPrefix(message))
         }
+    }
+
+    /// The app whose icon it shows, and words that find it although nobody sees them.
+    @Test func aCommandNamesAnAppAndHiddenWords() throws {
+        let say = try #require(try Config.parse("[scripts.say]\nrun = 'true'\napp = '/Applications/Safari.app'\nwords = 'speak aloud'").scripts["say"])
+        #expect(say.app == "/Applications/Safari.app" && say.words == "speak aloud")
+        let plain = try #require(try Config.parse("[scripts.say]\nrun = 'true'").scripts["say"])
+        #expect(plain.app == nil && plain.words == nil)
     }
 
     @Test func queryAndOutputUseTheLoginEnvironment() throws {

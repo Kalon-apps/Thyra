@@ -564,6 +564,8 @@ extension Config {
     # Add a shell command under [scripts.<id>]. The id can use letters, digits, "_" and "-".
     # Use "script:<id>" in hotkeys.commands, hotkeys.launcher, commands.symbols and commands.disabled.
     # Search by the id or name. The name defaults to the id. The symbol defaults to "terminal".
+    # app shows an app's icon instead of the symbol: its path or its bundle identifier. words are more
+    # words that find the command; they are not shown.
     # run is required. Thyra loads your login shell environment and starts in your home folder.
     # cwd changes the folder. "~" expands to your home folder, and relative paths start there.
     # Set argument to show a prompt before the script runs. Use {query} as an unquoted shell word,
