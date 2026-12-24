@@ -224,6 +224,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
 
     /// The password the keychain has for a network, or the status of the last keychain that failed.
     private nonisolated static func savedPassword(_ ssid: String) -> (String?, OSStatus) {
+        guard Keychain.isOpen else { return (nil, errSecItemNotFound) }
         var status = errSecItemNotFound
         for domain in [CWKeychainDomain.system, .user] {
             var password: NSString?

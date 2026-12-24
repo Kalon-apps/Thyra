@@ -1,9 +1,36 @@
 import CryptoKit
 import Foundation
 import Security
+import ThyraCore
 
 /// Generic passwords and keys in the login keychain, readable without a prompt by this app only.
+///
+/// The names of the entries are the same for every copy of Thyra on a Mac, and macOS asks the owner of the Mac
+/// before it gives an entry to another build. So only Thyra itself gets here: a copy that is tried out, drawn
+/// or measured finds the keychain closed, and never reads, writes or deletes anything in it.
 enum Keychain {
+    /// What macOS offers. Tests put a stand-in here.
+    struct System: Sendable {
+        var read: @Sendable (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = { SecItemCopyMatching($0, $1) }
+        var add: @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }
+        var delete: @Sendable (CFDictionary) -> OSStatus = { SecItemDelete($0) }
+    }
+    @TaskLocal static var system = System()
+
+    @TaskLocal static var isOpen = opens(bundle: Bundle.main.bundleIdentifier, arguments: CommandLine.arguments,
+                                         config: ConfigLocation.url, data: ClipboardHistory.storeURL)
+
+    /// Open for the app itself with the folders everybody has. A copy that is given folders of its own, that only
+    /// draws or measures itself, or that runs inside another program such as the tests, stays out.
+    static func opens(bundle: String?, arguments: [String], config: URL, data: URL,
+                      home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        func same(_ one: URL, _ usual: String) -> Bool {
+            one.resolvingSymlinksInPath().path == home.appendingPathComponent(usual).resolvingSymlinksInPath().path
+        }
+        return bundle == "dev.thyra.Thyra" && !arguments.contains { ["--snapshot", "--bench", "--measure"].contains($0) }
+            && same(config, ".config/thyra/config.toml") && same(data, ".local/share/thyra/clipboard.json")
+    }
+
     private static func query(_ service: String, _ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
@@ -11,11 +38,12 @@ enum Keychain {
     }
 
     static func readData(service: String, account: String) -> Data? {
+        guard isOpen else { return nil }
         var q = query(service, account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        guard system.read(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return data
     }
 
@@ -25,11 +53,12 @@ enum Keychain {
 
     @discardableResult
     static func saveData(_ data: Data, service: String, account: String) -> Bool {
+        guard isOpen else { return false }
         delete(service: service, account: account)
         var q = query(service, account)
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+        return system.add(q as CFDictionary) == errSecSuccess
     }
 
     @discardableResult
@@ -40,11 +69,12 @@ enum Keychain {
     /// Reads an existing 256-bit key from the keychain, or creates and stores a new one only when absent.
     /// Returns nil without modifying the keychain if access is locked, denied, or otherwise unavailable.
     static func symmetricKey(service: String, account: String) -> SymmetricKey? {
+        guard isOpen else { return nil }
         var q = query(service, account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        let status = system.read(q as CFDictionary, &out)
         if status == errSecSuccess, let data = out as? Data, data.count == 32 {
             return SymmetricKey(data: data)
         }
@@ -56,6 +86,7 @@ enum Keychain {
     }
 
     static func delete(service: String, account: String) {
-        SecItemDelete(query(service, account) as CFDictionary)
+        guard isOpen else { return }
+        _ = system.delete(query(service, account) as CFDictionary)
     }
 }

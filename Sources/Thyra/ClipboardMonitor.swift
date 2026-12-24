@@ -102,6 +102,7 @@ final class ClipboardMonitor {
     /// macOS asks before it gives the key. Returns what went wrong. An existing key stays, since the
     /// history here needs it.
     nonisolated static func takeKey(from service: String) -> String? {
+        guard Keychain.isOpen else { return "Only Thyra with its usual folders uses the Keychain, so nothing was changed." }
         if Keychain.readData(service: keychainService, account: keychainAccount) != nil {
             return "Thyra has a key already, so nothing was changed."
         }
