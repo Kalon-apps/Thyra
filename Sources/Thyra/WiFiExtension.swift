@@ -215,7 +215,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
                 SecretClipboard.copy(password, clearAfter: clearAfter)
             } else if status != errSecUserCanceled && status != errSecAuthFailed {
                 NSLog("thyra: wifi: password of \(ssid): \(status)")
-                problems[ssid] = "No saved password on this Mac"
+                problems[ssid] = status == errSecNotAvailable ? "This copy of Thyra does not use the Keychain" : "No saved password on this Mac"
                 host.show(listMode, "")
                 watch()
             }
@@ -224,7 +224,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
 
     /// The password the keychain has for a network, or the status of the last keychain that failed.
     private nonisolated static func savedPassword(_ ssid: String) -> (String?, OSStatus) {
-        guard Keychain.isOpen else { return (nil, errSecItemNotFound) }
+        guard Keychain.isOpen else { return (nil, errSecNotAvailable) }
         var status = errSecItemNotFound
         for domain in [CWKeychainDomain.system, .user] {
             var password: NSString?

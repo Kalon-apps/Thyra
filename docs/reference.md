@@ -253,6 +253,9 @@ make run
 
 Run `make setup` in each new worktree to check out the pinned Lua library.
 
+Only the installed Thyra with the usual folders uses the Keychain. One that still lies in `.build`, or that has
+`XDG_CONFIG_HOME` or `XDG_DATA_HOME` elsewhere, forgets copied text and typed passwords when it ends.
+
 | Command | Use |
 | --- | --- |
 | `make check` | Validate the config and print its path. |

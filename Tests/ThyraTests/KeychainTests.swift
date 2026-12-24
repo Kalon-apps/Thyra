@@ -31,13 +31,15 @@ import ThyraCore
         let home = URL(fileURLWithPath: "/Users/someone")
         let config = home.appendingPathComponent(".config/thyra/config.toml"), data = home.appendingPathComponent(".local/share/thyra/clipboard.json")
         let copy = URL(fileURLWithPath: "/tmp/copy/thyra/clipboard.json")
-        func opens(_ arguments: [String] = [], bundle: String? = "dev.thyra.Thyra", config: URL? = nil, data: URL? = nil) -> Bool {
-            Keychain.opens(bundle: bundle, arguments: ["thyra"] + arguments, config: config ?? home.appendingPathComponent(".config/thyra/config.toml"),
+        let installed = URL(fileURLWithPath: "/Applications/Thyra.app"), built = URL(fileURLWithPath: "/Users/someone/Thyra/.build/Thyra.app")
+        func opens(_ arguments: [String] = [], bundle: String? = "dev.thyra.Thyra", place: URL? = nil, config: URL? = nil, data: URL? = nil) -> Bool {
+            Keychain.opens(bundle: bundle, place: place ?? installed, arguments: ["thyra"] + arguments, config: config ?? home.appendingPathComponent(".config/thyra/config.toml"),
                            data: data ?? home.appendingPathComponent(".local/share/thyra/clipboard.json"), home: home)
         }
         #expect(opens() && opens(["--show"]) && opens(config: config, data: data))
         #expect(!opens(data: copy) && !opens(config: copy) && !opens(config: copy, data: copy))
         for quiet in ["--snapshot", "--bench", "--measure"] { #expect(!opens([quiet, "/tmp/x.png"]), "\(quiet)") }
+        #expect(!opens(place: built) && !opens(["--show"], place: built) && opens(place: URL(fileURLWithPath: "/Users/someone/Applications/Thyra.app")))
         #expect(!opens(bundle: nil) && !opens(bundle: "com.apple.dt.xctest.tool"))
     }
 
@@ -51,6 +53,25 @@ import ThyraCore
             #expect(calls.all.isEmpty)
             Keychain.$isOpen.withValue(true) { everything() }
             #expect(Set(calls.all) == ["read", "add", "delete"])
+        }
+    }
+
+    /// The master password of a database has to work all the same, or its list would say "Unlocking" for ever.
+    @Test func aTypedPasswordIsHeldInMemoryWhereTheKeychainIsClosed() {
+        let calls = Calls()
+        Keychain.$system.withValue(standIn(calls)) {
+            let passwords = TypedPasswords(service: "Test")
+            Keychain.$isOpen.withValue(false) {
+                passwords.save("secret", "one.kdbx")
+                #expect(passwords.read("one.kdbx") == "secret" && passwords.read("other.kdbx") == nil)
+                passwords.delete("one.kdbx")
+                #expect(passwords.read("one.kdbx") == nil && calls.all.isEmpty)
+            }
+            Keychain.$isOpen.withValue(true) {
+                passwords.save("secret", "one.kdbx")
+                #expect(passwords.read("one.kdbx") == nil)      // the stand-in keeps nothing, and so does Thyra
+                #expect(calls.all == ["delete", "add", "read"])
+            }
         }
     }
 

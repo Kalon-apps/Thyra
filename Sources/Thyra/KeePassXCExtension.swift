@@ -4,13 +4,12 @@ import ThyraCore
 /// "Search Passwords": the entries of a KeePassXC database, read with keepassxc-cli. Choosing one
 /// copies its password (marked concealed, so clipboard history skips it), pastes it and clears it later.
 /// The copy keybind (⌘C) copies it and does not paste. ⌘↩ (open_in_app) pastes the user name (paste_other).
-/// The master password lives in the keychain and reaches keepassxc-cli on stdin, never in its arguments.
+/// The master password lives in the keychain (see TypedPasswords) and reaches keepassxc-cli on stdin, never in its arguments.
 @MainActor
 final class KeePassXCExtension: LauncherExtension {
     static let id = "keepassxc"
     private static let modeName = "keepassxc"
-    /// The passwords extension reads the master password from here too, for its import.
-    static let keychainService = "Thyra KeePassXC"
+    private let passwords = TypedPasswords(service: "Thyra KeePassXC")
 
     private let host: ExtensionHost
     private var database = "", keyFile = "", placeholder = ""
@@ -140,7 +139,7 @@ final class KeePassXCExtension: LauncherExtension {
     /// The message for a failed command; a wrong master password is forgotten so the next try asks again.
     private func failure(_ r: Subprocess.Output) -> String {
         if KeePassXC.isWrongPassword(r.stderr) {
-            Keychain.delete(service: Self.keychainService, account: database)
+            passwords.delete(database)
             return "Wrong master password for \(name)"
         }
         let line = r.stderr.split(separator: "\n").first { !$0.hasPrefix("Enter password") }
@@ -149,14 +148,14 @@ final class KeePassXCExtension: LauncherExtension {
 
     // MARK: Master password
 
-    /// The master password from the keychain.
-    private var saved: String? { Keychain.read(service: Self.keychainService, account: database) }
+    private var saved: String? { passwords.read(database) }
 
     /// Asks for the master password in the launcher, saves it and lists the database.
-    private func askForPassword(_ info: String = "Thyra keeps the master password in your keychain.") {
-        PanelPrompt(host: host).ask("Unlock \(name)", info,
+    private func askForPassword(_ info: String? = nil) {
+        let kept = Keychain.isOpen ? "Thyra keeps the master password in your keychain." : "This copy of Thyra forgets the master password when it ends."
+        PanelPrompt(host: host).ask("Unlock \(name)", info ?? kept,
                                     [.secret("Master password")], button: "Unlock") { [unowned self] typed in
-            Keychain.save(typed[0], service: Self.keychainService, account: database)
+            passwords.save(typed[0], database)
             state = .idle
             load()
             host.show(mode, "")

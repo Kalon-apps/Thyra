@@ -328,7 +328,8 @@ extension Config {
     enabled = true
     max_items = 200
     # Keep history across restarts, in ~/.local/share/thyra/clipboard.json, with its key in the Keychain.
-    # A Thyra with other folders (XDG_CONFIG_HOME, XDG_DATA_HOME) stays out of the Keychain and forgets it.
+    # A Thyra with other folders (XDG_CONFIG_HOME, XDG_DATA_HOME), or one that still lies in .build, stays out of
+    # the Keychain and forgets it.
     persist = true
     # Paste into the frontmost app after choosing an entry (needs Accessibility permission).
     # When false, or without permission, the entry is only copied. The copy keybind (⌘C) only copies.

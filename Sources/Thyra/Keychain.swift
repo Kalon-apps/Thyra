@@ -17,17 +17,18 @@ enum Keychain {
     }
     @TaskLocal static var system = System()
 
-    @TaskLocal static var isOpen = opens(bundle: Bundle.main.bundleIdentifier, arguments: CommandLine.arguments,
+    @TaskLocal static var isOpen = opens(bundle: Bundle.main.bundleIdentifier, place: Bundle.main.bundleURL, arguments: CommandLine.arguments,
                                          config: ConfigLocation.url, data: ClipboardHistory.storeURL)
 
-    /// Open for the app itself with the folders everybody has. A copy that is given folders of its own, that only
-    /// draws or measures itself, or that runs inside another program such as the tests, stays out.
-    static func opens(bundle: String?, arguments: [String], config: URL, data: URL,
+    /// Open for the installed app with the folders everybody has. A copy that still lies where it was built, that is
+    /// given folders of its own, that only draws or measures itself, or that runs inside another program such as
+    /// the tests, stays out.
+    static func opens(bundle: String?, place: URL, arguments: [String], config: URL, data: URL,
                       home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         func same(_ one: URL, _ usual: String) -> Bool {
             one.resolvingSymlinksInPath().path == home.appendingPathComponent(usual).resolvingSymlinksInPath().path
         }
-        return bundle == "dev.thyra.Thyra" && !arguments.contains { ["--snapshot", "--bench", "--measure"].contains($0) }
+        return bundle == "dev.thyra.Thyra" && !place.pathComponents.contains(".build") && !arguments.contains { ["--snapshot", "--bench", "--measure"].contains($0) }
             && same(config, ".config/thyra/config.toml") && same(data, ".local/share/thyra/clipboard.json")
     }
 
@@ -88,5 +89,22 @@ enum Keychain {
     static func delete(service: String, account: String) {
         guard isOpen else { return }
         _ = system.delete(query(service, account) as CFDictionary)
+    }
+}
+
+/// Passwords the person typed: kept in the keychain, or where that is closed, in memory until Thyra ends.
+@MainActor
+final class TypedPasswords {
+    private let service: String
+    private var held: [String: String] = [:]
+    init(service: String) { self.service = service }
+
+    func read(_ account: String) -> String? { held[account] ?? Keychain.read(service: service, account: account) }
+    func save(_ password: String, _ account: String) {
+        held[account] = Keychain.save(password, service: service, account: account) ? nil : password
+    }
+    func delete(_ account: String) {
+        held[account] = nil
+        Keychain.delete(service: service, account: account)
     }
 }
