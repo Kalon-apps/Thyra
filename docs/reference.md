@@ -23,20 +23,24 @@ and the size. `Escape` goes a step back, and stops a removal that is under way.
 
 | Kind | How it goes | Chosen for you |
 | --- | --- | --- |
-| Caches of apps | Well-known ones are deleted, all others go to the Trash. A running app keeps its cache. | Yes |
-| Caches of developer tools | With the tool's own command, else deleted. Homebrew also removes versions it has replaced. | Yes, except test browsers |
+| Caches of apps | Well-known ones are deleted, all others go to the Trash. A running app keeps its cache. | Yes, except Spotify's, which may hold downloaded songs |
+| Caches of developer tools | With the tool's own command, else deleted. | Yes, except test browsers |
+| Versions that Homebrew has replaced | With `brew cleanup`, for good. It also clears its old downloads and logs. | No |
 | Logs and crash reports | To the Trash | Yes |
-| `node_modules`, `.build` and `target` of projects untouched for 60 days | To the Trash | No |
-| Installers and large files in Downloads older than 60 days | To the Trash | No |
+| `node_modules`, `.build` and `target` of projects in which nothing changed for 60 days | To the Trash | No |
+| Installers and large files that came to Downloads more than 60 days ago | To the Trash | No |
 | Trash | Emptied by Finder, after its own question | No |
 | Folders of apps that are gone, iPhone backups | Only shown | |
 
 - Only the places in this table can be cleaned. No setting adds others, and links are never followed.
 - Everything is checked again right before it goes. What changed or is in use by then stays, and the result says why.
 - A cache that also holds sign-ins, cookies or unsaved work isn't listed.
-- Every removal is written to `$XDG_DATA_HOME/thyra/cleaner.log` (`~/.local/share` by default).
+- "Up to" before a size means that copies elsewhere share the space, so less may come back.
+- Every removal is written to `$XDG_DATA_HOME/thyra/cleaner.log` (`~/.local/share` by default), with the full path it had
+  and its place in the Trash. Finder's Put Back may be missing there.
 - macOS guards Downloads, the Trash and iPhone backups. Without Full Disk Access the list says so and asks for nothing.
-- `[extensions.cleaner]` switches kinds off, names your project folders, and lists folders to leave alone.
+- `[extensions.cleaner]` switches kinds off, names your project folders, and lists folders to leave alone, as full paths. While
+  one of them is wrong, nothing can be removed, and the list says which line to change.
 
 ## What the search lists
 
