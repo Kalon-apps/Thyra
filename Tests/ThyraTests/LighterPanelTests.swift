@@ -522,13 +522,11 @@ import Testing
         // Top-level cache files.
         let currentUnicode = cacheDir.appendingPathComponent(SymbolCatalog.currentNamedCacheFileName)
         let oldUnicode = cacheDir.appendingPathComponent("unicode-named-v1-Version_14.0.bin")
-        let revertedSettings = cacheDir.appendingPathComponent("system-settings-v1-Version_15.0-0123456789abcdef.bin")
         let unrelatedTop = cacheDir.appendingPathComponent("keep-me.bin")
         let symlinkOutside = cacheDir.appendingPathComponent("unicode-named-v1-symlink.bin")
         try touch(outsideFile)
         try touch(currentUnicode)
         try touch(oldUnicode)
-        try touch(revertedSettings)
         try touch(unrelatedTop)
         try fm.createSymbolicLink(at: symlinkOutside, withDestinationURL: outsideFile)
 
@@ -584,7 +582,6 @@ import Testing
 
         #expect(fm.fileExists(atPath: currentUnicode.path))
         #expect(!fm.fileExists(atPath: oldUnicode.path))
-        #expect(!fm.fileExists(atPath: revertedSettings.path))
         #expect(fm.fileExists(atPath: unrelatedTop.path))
         #expect(fm.fileExists(atPath: outsideFile.path))
         #expect((try? fm.destinationOfSymbolicLink(atPath: symlinkOutside.path)) != nil)

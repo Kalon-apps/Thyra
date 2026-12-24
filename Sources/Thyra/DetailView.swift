@@ -143,18 +143,18 @@ final class DetailView: FlippedView {
     }
 
     /// The last image previews, at the size they were shown (most recently shown at the end).
-    private static var previews: [String: NSImage] = [:]
-    private static var previewOrder: [String] = []
+    private var previews: [String: NSImage] = [:]
+    private var previewOrder: [String] = []
     private static let previewLimit = 8
     private static let idlePreviewLimit = 2
 
-    private static func touchPreview(_ key: String) {
+    private func touchPreview(_ key: String) {
         if previewOrder.last == key { return }
         if let i = previewOrder.firstIndex(of: key) { previewOrder.remove(at: i) }
         previewOrder.append(key)
     }
 
-    private static func trimPreviews(keeping maxCount: Int) {
+    private func trimPreviews(keeping maxCount: Int) {
         let keep = max(0, maxCount)
         guard previews.count > keep else { return }
         var excess = previews.count - keep
@@ -170,7 +170,7 @@ final class DetailView: FlippedView {
     /// Drops older cached image previews (keeping the last two so reopening shows them immediately)
     /// and clears hidden preview view state while the panel rests closed.
     func clearHidden() {
-        Self.trimPreviews(keeping: Self.idlePreviewLimit)
+        trimPreviews(keeping: Self.idlePreviewLimit)
         guard isHidden else { return }
         shown = nil
         termGroup = nil
@@ -185,8 +185,8 @@ final class DetailView: FlippedView {
     private func showImage(_ url: URL, decrypt: (@Sendable (Data) -> Data?)?, id: String, in area: NSSize) {
         let scale = window?.backingScaleFactor ?? 2
         let key = "\(url.path) \(Int(area.width))x\(Int(area.height))@\(scale)"
-        if let hit = Self.previews[key] {
-            Self.touchPreview(key)
+        if let hit = previews[key] {
+            touchPreview(key)
             image.image = hit
             return
         }
@@ -194,12 +194,13 @@ final class DetailView: FlippedView {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let (pixels, size) = DetailView.preview(url, decrypt: decrypt, fitting: area, scale: scale) else { return }
             DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 let made = NSImage(cgImage: pixels, size: size)
-                DetailView.previews[key] = made
-                DetailView.touchPreview(key)
-                DetailView.trimPreviews(keeping: DetailView.previewLimit)
+                previews[key] = made
+                touchPreview(key)
+                trimPreviews(keeping: Self.previewLimit)
                 // The selection may have moved on.
-                if let self, self.shown == id { self.image.image = made }
+                if shown == id { image.image = made }
             }
         }
     }

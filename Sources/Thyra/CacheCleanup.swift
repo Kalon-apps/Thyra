@@ -2,8 +2,8 @@ import Foundation
 import ThyraCore
 
 /// Removes stale cache files created by Thyra inside ~/Library/Caches/thyra:
-/// old PNG icons, older-OS Unicode tables, reverted system-settings-v1 files,
-/// superseded raw ad-hoc icons for older mtimes, and raw ad-hoc icons unused for 30 days.
+/// old PNG icons, older-OS Unicode tables, superseded raw
+/// ad-hoc icons for older mtimes, and raw ad-hoc icons unused for 30 days.
 enum CacheCleanup {
     static let rawMaxAge: TimeInterval = 30 * 86_400
 
@@ -26,9 +26,9 @@ enum CacheCleanup {
         guard isRealDirectory(directory) else { return }
         let fm = FileManager.default
 
-        // 1. Top-level ~/Library/Caches/thyra: earlier OS Unicode tables and reverted system-settings-v1 files.
+        // 1. Top-level ~/Library/Caches/thyra: earlier OS Unicode tables.
         for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] {
-            guard isOldUnicodeCache(name, current: currentUnicodeName) || isRevertedSystemSettings(name) else { continue }
+            guard isOldUnicodeCache(name, current: currentUnicodeName) else { continue }
             let url = directory.appendingPathComponent(name)
             if regularFileMtime(url) != nil { try? fm.removeItem(at: url) }
         }
@@ -79,10 +79,6 @@ enum CacheCleanup {
 
     private static func isOldUnicodeCache(_ name: String, current: String) -> Bool {
         name.hasPrefix("unicode-named-v1-") && name.hasSuffix(".bin") && name != current
-    }
-
-    private static func isRevertedSystemSettings(_ name: String) -> Bool {
-        name.hasPrefix("system-settings-v1-") && name.hasSuffix(".bin")
     }
 
     /// Matches legacy IconCache PNG filenames: `<path-with-slashes-as-_>-<mtime>-<px>.png`.
