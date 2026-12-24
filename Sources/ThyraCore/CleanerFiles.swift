@@ -135,6 +135,48 @@ public enum CleanerFiles {
 
     // MARK: Measuring
 
+    /// Everything directly in an open folder, with what `add` needs of it. macOS hands over many entries at once, which
+    /// is several times quicker than asking for each. Returns false when the folder could not be read to its end.
+    private static func eachEntry(of folder: Int32, _ body: (UnsafePointer<CChar>, stat) -> Bool) -> Bool {
+        var wanted = attrlist()
+        wanted.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        wanted.commonattr = ATTR_CMN_RETURNED_ATTRS | attrgroup_t(bitPattern: ATTR_CMN_NAME | ATTR_CMN_DEVID | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_CHGTIME
+            | ATTR_CMN_FLAGS | ATTR_CMN_FILEID | ATTR_CMN_ERROR)
+        wanted.fileattr = attrgroup_t(bitPattern: ATTR_FILE_LINKCOUNT | ATTR_FILE_ALLOCSIZE)
+        let size = 64 * 1024
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 8)
+        defer { buffer.deallocate() }
+        while true {
+            let count = getattrlistbulk(folder, &wanted, buffer, size, 0)
+            guard count > 0 else { return count == 0 }
+            var entry = UnsafeRawPointer(buffer)
+            for _ in 0..<count {
+                var at = entry + 4
+                func take<T>(_ type: T.Type) -> T { defer { at += MemoryLayout<T>.size }; return at.loadUnaligned(as: type) }
+                let has = take(attribute_set_t.self)
+                func common(_ bit: Int32) -> Bool { has.commonattr & attrgroup_t(bitPattern: bit) != 0 }
+                var st = stat()
+                // The order is fixed; an error comes first.
+                guard !common(ATTR_CMN_ERROR) || take(UInt32.self) == 0, common(ATTR_CMN_NAME) else { return false }
+                let nameAt = at, name = take(attrreference_t.self)
+                if common(ATTR_CMN_DEVID) { st.st_dev = take(Int32.self) }
+                if common(ATTR_CMN_OBJTYPE) {
+                    let type = take(UInt32.self)
+                    st.st_mode = type == VDIR.rawValue ? S_IFDIR : type == VREG.rawValue ? S_IFREG : S_IFLNK
+                }
+                if common(ATTR_CMN_MODTIME) { st.st_mtimespec = take(timespec.self) }
+                if common(ATTR_CMN_CHGTIME) { st.st_ctimespec = take(timespec.self) }
+                if common(ATTR_CMN_FLAGS) { st.st_flags = take(UInt32.self) }
+                if common(ATTR_CMN_FILEID) { st.st_ino = take(UInt64.self) }
+                if has.fileattr & attrgroup_t(bitPattern: ATTR_FILE_LINKCOUNT) != 0 { st.st_nlink = UInt16(clamping: take(UInt32.self)) }
+                if has.fileattr & attrgroup_t(bitPattern: ATTR_FILE_ALLOCSIZE) != 0 { st.st_blocks = take(Int64.self) / 512 }
+                let text = (nameAt + Int(name.attr_dataoffset)).assumingMemoryBound(to: CChar.self)
+                guard body(text, st) else { return true }
+                entry += Int(entry.loadUnaligned(as: UInt32.self))
+            }
+        }
+    }
+
     /// Names that say a folder holds more than copies that can be made again.
     private static let preciousNames: Set<String> = [
         "cookies", "cookies.binarycookies", "cookies.sqlite", "login data", "web data", "logins.json", "key3.db", "key4.db", "cert9.db", "places.sqlite",
@@ -161,24 +203,19 @@ public enum CleanerFiles {
                 } else { out.bytes += bytes }
             }
             func look(_ folder: Int32, _ name: UnsafePointer<CChar>, depth: Int) {
-                guard depth < deepest else { out.unreadable = true; return }
-                let inside = openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-                guard inside >= 0, let list = fdopendir(inside) else {
-                    if inside >= 0 { close(inside) }
-                    out.unreadable = true
-                    return
-                }
-                defer { closedir(list) }
-                while let entry = readdir(list), !stop.isAsked {
-                    let next = cName(entry)
-                    if strcmp(next, ".") == 0 || strcmp(next, "..") == 0 { continue }
-                    var st = stat()
-                    guard fstatat(inside, next, &st, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+                let inside = depth < deepest ? openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) : -1
+                guard inside >= 0 else { out.unreadable = true; return }
+                defer { close(inside) }
+                var here = stat()
+                guard fstat(inside, &here) == 0, here.st_dev == found.st_dev else { out.otherDisk = true; return }
+                let whole = eachEntry(of: inside) { next, st in
                     if watch { inspect(String(cString: next).lowercased(), isFolder: st.st_mode & S_IFMT == S_IFDIR) }
-                    guard st.st_dev == found.st_dev else { out.otherDisk = true; continue }
+                    guard st.st_dev == found.st_dev else { out.otherDisk = true; return !stop.isAsked }
                     add(st)
                     if st.st_mode & S_IFMT == S_IFDIR { look(inside, next, depth: depth + 1) }
+                    return !stop.isAsked
                 }
+                if !whole { out.unreadable = true }
             }
             func inspect(_ name: String, isFolder: Bool) {
                 if isFolder, name.hasSuffix(".app") { out.holdsApp = true }

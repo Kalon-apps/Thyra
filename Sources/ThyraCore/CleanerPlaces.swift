@@ -4,8 +4,8 @@ import Foundation
 extension Cleaner {
     static let caches = ["Library", "Caches"], logs = ["Library", "Logs"], downloads = ["Downloads"], trash = [".Trash"]
     static let support = ["Library", "Application Support"], backups = ["Library", "Application Support", "MobileSync", "Backup"]
-    /// Android Studio keeps work in the folder beside it, so Chrome's is named by itself.
-    static let chrome = ["Library", "Caches", "Google", "Chrome"]
+    /// Caches in a folder that must stay: Android Studio keeps work beside Chrome's, and Spotify its sign-in beside its songs.
+    static let inner = [caches + ["Google", "Chrome"], caches + ["com.spotify.client", "Data"]]
 
     /// Build folders, each with the file that a project has beside it.
     static let builds = ["node_modules": "package.json", ".build": "Package.swift", "target": "Cargo.toml"]
@@ -14,12 +14,12 @@ extension Cleaner {
     private static let certain: Set<String> = [
         "com.google.chrome", "chromium", "org.chromium.chromium", "firefox", "org.mozilla.firefox", "librewolf", "zen", "bravesoftware",
         "com.brave.browser", "microsoft edge", "com.microsoft.edgemac", "vivaldi", "com.vivaldi.vivaldi", "com.operasoftware.opera",
-        "arc", "company.thebrowser.browser", "net.imput.helium", "com.spotify.client", "com.tinyspeck.slackmacgap", "com.hnc.discord", "us.zoom.xos",
+        "arc", "company.thebrowser.browser", "net.imput.helium", "com.tinyspeck.slackmacgap", "com.hnc.discord", "us.zoom.xos",
         "com.microsoft.vscode", "com.microsoft.teams2", "com.figma.desktop", "notion.id", "com.colliderli.iina", "steam", "com.valvesoftware.steam",
     ]
     /// Caches that hold more than a cache: work, settings or environments that nobody makes again.
     private static let neverNames: Set<String> = [
-        "apple", "cloudkit", "geoservices", "familycircle", "passkit", "google", "jetbrains", "deno", "pypoetry", "raymarch",
+        "apple", "cloudkit", "geoservices", "familycircle", "passkit", "google", "jetbrains", "deno", "pypoetry", "raymarch", "com.spotify.client",
     ]
     private static let neverParts = ["com.apple.", "thyra", "kalon", "galene", "1password", "bitwarden", "keepass", "keychain", "lastpass", "dashlane",
                                      "authenticator", "wallet"]
@@ -44,10 +44,10 @@ extension Cleaner {
             return tool?.id == id && tool?.arguments != nil ? nil : no
         case .delete:
             if let tool { return tool.deletable ? nil : no }
-            return parts == chrome || folder == caches && certain.contains(name.lowercased()) && !stays(name) ? nil : no
+            return inner.contains(parts) || folder == caches && certain.contains(name.lowercased()) && !stays(name) ? nil : no
         case .trash:
             if let tool { return tool.toTrash ? nil : no }
-            if parts == chrome || (folder == caches || folder == logs) && !stays(name) { return nil }
+            if inner.contains(parts) || (folder == caches || folder == logs) && !stays(name) { return nil }
             if folder == downloads, !name.hasPrefix(".") { return nil }
             return builds[name] != nil && isInProject(folder, settings, home: home) ? nil : no
         }
@@ -105,10 +105,12 @@ extension Cleaner {
         }
     }
 
+    /// The folder whose name says which app something belongs to.
+    static func owner(_ parts: [String]) -> String { (parts.last == "Data" ? parts.dropLast() : parts).last ?? "" }
+
     /// Why something can't go right now; nil when nothing uses it.
     static func held(_ parts: [String], _ world: World) -> String? {
-        guard let name = parts.last else { return nil }
-        if let app = apps(of: name, among: world.running()).first { return "Quit \(app.name) first" }
+        if let app = apps(of: owner(parts), among: world.running()).first { return "Quit \(app.name) first" }
         let busy = CleanerTools.all.first { $0.parts == parts }?.busy ?? []
         return world.user(world.path(parts), busy).map { "In use by \($0)" }
     }

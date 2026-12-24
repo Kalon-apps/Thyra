@@ -20,12 +20,12 @@ extension Cleaner {
         switch kind {
         case .apps:
             do {
-                let folders = try list(caches).filter { isFolder($0.info) }.map { caches + [$0.name] } + [chrome]
+                let folders = try list(caches).filter { isFolder($0.info) }.map { caches + [$0.name] } + inner
                 for parts in folders {
-                    let name = parts.last!
+                    guard !CleanerTools.all.contains(where: { $0.parts == parts }) else { continue }
+                    let name = owner(parts)
                     // Any app in it could be the only copy of an update, and macOS guards apps.
                     let way: Way = refusal(parts, .delete, settings, home: world.home) == nil ? .delete : .trash
-                    guard way == .trash || !CleanerTools.all.contains(where: { $0.parts == parts }) else { continue }
                     add(parts) { size in
                         let title = apps(of: name, among: world.installed).first?.name ?? name
                         return Item(kind: kind, parts: parts, title: title, note: title == name ? "" : name, way: size.holdsApp ? .trash : way, chosen: true, size: size)

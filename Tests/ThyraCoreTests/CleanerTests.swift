@@ -35,7 +35,7 @@ final class Notes<T: Sendable>: Sendable {
         world.mayRead = { _ in true }
         world.toolFolders = [home.at("bin")]
         world.run = { call, _ in calls.add(call); return (true, "") }
-        world.installed = [.init(id: "com.spotify.client", name: "Spotify"), .init(id: "org.example.draw", name: "Draw")]
+        world.installed = [.init(id: "us.zoom.xos", name: "Zoom"), .init(id: "org.example.draw", name: "Draw")]
     }
 
     private func scan(_ kind: Cleaner.Kind) -> [Cleaner.Item] {
@@ -54,7 +54,7 @@ final class Notes<T: Sendable>: Sendable {
     // MARK: What may go
 
     @Test func onlyTheFixedPlacesMayGo() {
-        #expect(allows("Library/Caches/com.spotify.client", .delete))
+        #expect(allows("Library/Caches/us.zoom.xos", .delete))
         #expect(allows("Library/Caches/Google/Chrome", .delete))
         #expect(allows("Library/Caches/org.unknown.app", .trash))
         #expect(allows("Library/Logs/Draw", .trash))
@@ -64,7 +64,7 @@ final class Notes<T: Sendable>: Sendable {
         // An unknown cache only goes to the Trash.
         #expect(!allows("Library/Caches/org.unknown.app", .delete))
         for way in [Cleaner.Way.delete, .trash, .tool("brew"), .tool("npm"), .tool("nothing"), .shown] {
-            for path in ["", "Library", "Library/Caches", "Library/Logs", "Library/Caches/com.spotify.client/Data", "Library/Application Support/Draw",
+            for path in ["", "Library", "Library/Caches", "Library/Logs", "Library/Caches/us.zoom.xos/Data", "Library/Application Support/Draw",
                          "Library/Application Support/MobileSync/Backup", "Library/Keychains", "Library/Mail", "Library/Messages", "Library/Cookies",
                          "Library/Preferences/org.example.draw.plist", "Library/Containers/org.example.draw", "Library/Developer/Xcode/Archives",
                          "Documents/a", "Documents/node_modules", "Pictures/a", "Desktop/a.dmg", "Downloads", "Downloads/folder/old.dmg",
@@ -73,8 +73,8 @@ final class Notes<T: Sendable>: Sendable {
                 #expect(!allows(path, way), "\(way) \(path)")
             }
         }
-        for path in ["Library/Caches/Homebrew", "Library/Caches/com.spotify.client"] { #expect(!allows(path, .tool("npm")), "\(path)") }
-        #expect(!allows("Library/caches/com.spotify.client", .delete) && !allows("library/Caches/com.spotify.client", .delete))
+        for path in ["Library/Caches/Homebrew", "Library/Caches/us.zoom.xos"] { #expect(!allows(path, .tool("npm")), "\(path)") }
+        #expect(!allows("Library/caches/us.zoom.xos", .delete) && !allows("library/Caches/us.zoom.xos", .delete))
     }
 
     @Test func strangeNamesNeverPass() {
@@ -110,23 +110,23 @@ final class Notes<T: Sendable>: Sendable {
     }
 
     @Test mutating func leaveAloneIsRespected() throws {
-        try home.file("Library/Caches/com.spotify.client/a")
+        try home.file("Library/Caches/us.zoom.xos/a")
         try home.folder("elsewhere")
-        try home.link("elsewhere/link", to: home.at("Library/Caches/com.spotify.client"))
-        #expect(allows("Library/Caches/com.spotify.client", .delete))
-        for path in ["Library/Caches/com.spotify.client", "Library/Caches/com.spotify.client/a", "Library/Caches", "library/caches/COM.spotify.client/", "elsewhere/link"] {
+        try home.link("elsewhere/link", to: home.at("Library/Caches/us.zoom.xos"))
+        #expect(allows("Library/Caches/us.zoom.xos", .delete))
+        for path in ["Library/Caches/us.zoom.xos", "Library/Caches/us.zoom.xos/a", "Library/Caches", "library/caches/US.zoom.xos/", "elsewhere/link"] {
             settings.leaveAlone = [home.at(path)]
-            #expect(!allows("Library/Caches/com.spotify.client", .delete), "\(path)")
+            #expect(!allows("Library/Caches/us.zoom.xos", .delete), "\(path)")
             #expect(scan(.apps).isEmpty, "\(path)")
         }
-        settings.leaveAlone = [home.at("Library/Caches/com.spotify")]
-        #expect(allows("Library/Caches/com.spotify.client", .delete))
+        settings.leaveAlone = [home.at("Library/Caches/us.zoom")]
+        #expect(allows("Library/Caches/us.zoom.xos", .delete))
     }
 
     // MARK: Finding
 
     @Test func appCaches() throws {
-        try home.file("Library/Caches/com.spotify.client/Data/1", 80_000)
+        try home.file("Library/Caches/us.zoom.xos/Data/1", 80_000)
         try home.file("Library/Caches/org.example.draw/x", 20_000)
         try home.file("Library/Caches/tiny/x", 10)
         try home.file("Library/Caches/com.apple.Safari/x", 90_000)
@@ -137,14 +137,14 @@ final class Notes<T: Sendable>: Sendable {
         try home.link("Library/Caches/org.link.app", to: home.at("precious"))
         do {
             let items = scan(.apps)
-            #expect(items.map(\.title) == ["Spotify", "Draw", "tiny"] || items.map(\.title) == ["Spotify", "Draw"])
-            let spotify = try #require(items.first)
-            #expect(spotify.way == .delete && spotify.chosen && spotify.held == nil && spotify.note == "com.spotify.client")
+            #expect(Set(items.map(\.title)).subtracting(["tiny"]) == ["Zoom", "Draw"])
+            let zoom = try #require(items.first { $0.title == "Zoom" })
+            #expect(zoom.way == .delete && zoom.chosen && zoom.held == nil && zoom.note == "us.zoom.xos")
             #expect(try #require(items.first { $0.title == "Draw" }).way == .trash)
         }
         let done = try clean(scan(.apps))
-        #expect(!home.has("Library/Caches/com.spotify.client") && !home.has("Library/Caches/org.example.draw"))
-        #expect(binned.all.contains(world.path(["Library", "Caches", "org.example.draw"])) && !binned.all.contains { $0.contains("spotify") })
+        #expect(!home.has("Library/Caches/us.zoom.xos") && !home.has("Library/Caches/org.example.draw"))
+        #expect(binned.all.contains(world.path(["Library", "Caches", "org.example.draw"])) && !binned.all.contains { $0.contains("zoom") })
         #expect(done.allSatisfy { $0.left == nil })
         for name in ["com.apple.Safari/x", "go-build/x", "JetBrains/IntelliJ/LocalHistory/x", "loose file", "org.link.app"] {
             #expect(home.has("Library/Caches/" + name), "\(name)")
@@ -154,46 +154,61 @@ final class Notes<T: Sendable>: Sendable {
 
     @Test func aCacheWithPreciousThingsStays() throws {
         try home.file("Library/Caches/org.example.draw/Default/Cookies", 90_000)
-        try home.file("Library/Caches/com.spotify.client/Local Storage/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/Local Storage/x", 90_000)
         #expect(scan(.apps).isEmpty)
     }
 
+    /// Its folder also has its sign-in and its cookies.
+    @Test mutating func onlyTheSongsOfSpotifyGo() throws {
+        try home.file("Library/Caches/com.spotify.client/Data/00/song", 90_000)
+        try home.file("Library/Caches/com.spotify.client/Default/Login Data", 90_000)
+        world.installed.append(.init(id: "com.spotify.client", name: "Spotify"))
+        let items = scan(.apps)
+        #expect(items.map(\.id) == ["Library/Caches/com.spotify.client/Data"] && items.first?.title == "Spotify" && items.first?.way == .delete)
+        #expect(!allows("Library/Caches/com.spotify.client", .trash) && !allows("Library/Caches/com.spotify.client", .delete))
+        world.running = { [.init(id: "com.spotify.client", name: "Spotify")] }
+        #expect(try clean(items).first?.left == "Quit Spotify first")
+        world.running = { [] }
+        #expect(try clean(items).first?.left == nil)
+        #expect(!home.has("Library/Caches/com.spotify.client/Data") && home.has("Library/Caches/com.spotify.client/Default/Login Data"))
+    }
+
     @Test func aCacheWithAnAppGoesToTheTrash() throws {
-        try home.file("Library/Caches/com.spotify.client/New.app/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/New.app/x", 90_000)
         #expect(scan(.apps).map(\.way) == [.trash])
     }
 
     @Test mutating func runningAppsKeepTheirCaches() throws {
-        try home.file("Library/Caches/com.spotify.client/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/x", 90_000)
         try home.file("Library/Caches/org.example.draw.ShipIt/x", 90_000)
-        world.running = { [.init(id: "com.spotify.client", name: "Spotify"), .init(id: "org.example.draw", name: "Draw")] }
+        world.running = { [.init(id: "us.zoom.xos", name: "Zoom"), .init(id: "org.example.draw", name: "Draw")] }
         let items = scan(.apps)
-        #expect(items.map(\.held) == ["Quit Spotify first", "Quit Draw first"])
+        #expect(items.map(\.held) == ["Quit Draw first", "Quit Zoom first"])
         #expect(items.allSatisfy { !$0.chosen })
-        #expect(try clean(items).map(\.left) == ["Quit Spotify first", "Quit Draw first"])
-        #expect(home.has("Library/Caches/com.spotify.client/x") && home.has("Library/Caches/org.example.draw.ShipIt/x"))
+        #expect(try clean(items).map(\.left) == ["Quit Draw first", "Quit Zoom first"])
+        #expect(home.has("Library/Caches/us.zoom.xos/x") && home.has("Library/Caches/org.example.draw.ShipIt/x"))
     }
 
     @Test mutating func anAppStartedAfterTheLookIsRespected() throws {
-        try home.file("Library/Caches/com.spotify.client/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/x", 90_000)
         let items = scan(.apps)
         #expect(items.first?.held == nil)
-        world.running = { [.init(id: "com.spotify.client", name: "Spotify")] }
-        #expect(try clean(items).map(\.left) == ["Quit Spotify first"])
+        world.running = { [.init(id: "us.zoom.xos", name: "Zoom")] }
+        #expect(try clean(items).map(\.left) == ["Quit Zoom first"])
         world.running = { [] }
         world.user = { _, _ in "helper" }
         #expect(try clean(items).map(\.left) == ["In use by helper"])
-        #expect(home.has("Library/Caches/com.spotify.client/x"))
+        #expect(home.has("Library/Caches/us.zoom.xos/x"))
     }
 
     @Test func whatChangedIsSkipped() throws {
-        try home.file("Library/Caches/com.spotify.client/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/x", 90_000)
         try home.file("Library/Caches/org.example.draw/x", 90_000)
         let items = scan(.apps)
-        try home.file("Library/Caches/com.spotify.client/new", 1)
+        try home.file("Library/Caches/us.zoom.xos/new", 1)
         try FileManager.default.moveItem(atPath: home.at("Library/Caches/org.example.draw"), toPath: home.at("moved"))
-        #expect(try clean(items).map(\.left) == ["it changed since you looked", "it is gone already"])
-        #expect(home.has("Library/Caches/com.spotify.client/x") && home.has("moved/x"))
+        #expect(try clean(items).map(\.left) == ["it is gone already", "it changed since you looked"])
+        #expect(home.has("Library/Caches/us.zoom.xos/x") && home.has("moved/x"))
     }
 
     @Test func anItemThatNeverCameFromTheListIsRefused() throws {
@@ -364,6 +379,7 @@ final class Notes<T: Sendable>: Sendable {
 
     @Test func testBrowsersAreNotChosen() throws {
         try home.file("Library/Caches/ms-playwright/x", 20_000)
+        #expect(scan(.apps).isEmpty)   // listed once
         let item = try #require(scan(.developer).first)
         #expect(!item.chosen && item.way == .trash)
     }
@@ -397,33 +413,33 @@ final class Notes<T: Sendable>: Sendable {
     // MARK: The log, stopping
 
     @Test mutating func noLogNoRemoval() throws {
-        try home.file("Library/Caches/com.spotify.client/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/x", 90_000)
         let items = scan(.apps)
         try home.folder("shut")
         home.shut("shut")
         world.log = URL(fileURLWithPath: home.at("shut/cleaner.log"))
         #expect(throws: (any Error).self) { try clean(items) }
-        #expect(home.has("Library/Caches/com.spotify.client/x"))
+        #expect(home.has("Library/Caches/us.zoom.xos/x"))
     }
 
     @Test func theLogSaysWhatHappened() throws {
-        try home.file("Library/Caches/com.spotify.client/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/x", 90_000)
         try home.file("Downloads/two\nlines.dmg", 20_000, daysOld: 90)
         _ = try clean(scan(.apps) + scan(.downloads))
         let lines = log().split(separator: "\n").map(String.init)
         #expect(lines.count == 4)
-        #expect(lines[0].contains("deleting") && lines[0].contains("~/Library/Caches/com.spotify.client"))
+        #expect(lines[0].contains("deleting") && lines[0].contains("~/Library/Caches/us.zoom.xos"))
         #expect(lines[1].contains("deleted") && lines[3].contains("in the Trash") && lines[3].contains("two\\nlines.dmg"))
         var st = stat()
         #expect(lstat(world.log.path, &st) == 0 && st.st_mode & 0o077 == 0)   // for the owner's eyes only
     }
 
     @Test func stoppedBeforeItStarts() throws {
-        try home.file("Library/Caches/com.spotify.client/x", 90_000)
+        try home.file("Library/Caches/us.zoom.xos/x", 90_000)
         let items = scan(.apps), stop = CleanerStop()
         stop.ask()
         #expect(try clean(items, stop: stop).map(\.left) == ["you stopped before it"])
-        #expect(home.has("Library/Caches/com.spotify.client/x"))
+        #expect(home.has("Library/Caches/us.zoom.xos/x"))
     }
 
     // MARK: Docker
