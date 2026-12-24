@@ -159,7 +159,6 @@ extension LauncherPanel {
         root.addSubview(gridView)
         buildMenu(in: root, font: font)
         contentView = root
-        updateEditorSelectionColor()
         refresh()
     }
 
@@ -237,10 +236,8 @@ extension LauncherPanel {
         for v in [footerLine, status, actionsLabel, actionsKeys, backKeys, backLabel] { footer.addSubview(v) }
         footer.isHidden = !a.footer
         root.addSubview(footer)
-        let ak = actionsKeys.intrinsicContentSize, al = actionsLabel.intrinsicContentSize
-        footerMetrics = FooterMetrics(actionsKeys: ak, actionsLabel: al)
-        status.isHidden = statusText.isEmpty
-        footerHeight = !a.footer ? 0 : max(ceil(ak.height), ceil(al.height)) + headerInset * 2
+        footerHeight = !a.footer ? 0
+            : max(ceil(actionsKeys.intrinsicContentSize.height), ceil(actionsLabel.intrinsicContentSize.height)) + headerInset * 2
     }
 
     private func buildMenu(in root: NSView, font: NSFont) {

@@ -61,12 +61,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         secretField.stringValue = ""
         query = ""
     }
-    private var searchEditorBuilt = false
     /// The search field's editor with macOS's typing aids off: autocomplete, inline predictions, Writing
     /// Tools and AutoFill each pop a window of their own over the field, which in this borderless panel
     /// shows up as a large blank rectangle.
     private lazy var searchEditor: NSTextView = {
-        searchEditorBuilt = true
         // A single line needs no TextKit 2 viewport fragments. Use the field's line
         // height without extra leading so the glyphs stay aligned when focus changes.
         let editor = NSTextView(usingTextLayoutManager: false)
@@ -88,27 +86,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         editor.enabledTextCheckingTypes = 0
         if #available(macOS 14.0, *) { editor.inlinePredictionType = .no }
         if #available(macOS 15.0, *) { editor.writingToolsBehavior = .none }
-        applyEditorSelectionColor(to: editor)
         return editor
     }()
-
-    /// Resolves the system selection background once into a concrete sRGB color so NSTextView drawing
-    /// does not query CoreUI dynamic system colors on every keystroke.
-    func updateEditorSelectionColor() {
-        guard searchEditorBuilt else { return }
-        applyEditorSelectionColor(to: searchEditor)
-    }
-
-    private func applyEditorSelectionColor(to editor: NSTextView) {
-        let appearance = contentView?.effectiveAppearance ?? NSApp.effectiveAppearance
-        var resolved: NSColor?
-        appearance.performAsCurrentDrawingAppearance {
-            resolved = NSColor.selectedTextBackgroundColor.usingColorSpace(.sRGB)
-        }
-        if let resolved {
-            editor.selectedTextAttributes = [.backgroundColor: resolved]
-        }
-    }
 
     override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
         if let object = object as? NSTextField, object === field { return searchEditor }
@@ -201,19 +180,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     let backKeys = KeycapsView()
     let backLabel = NSTextField(labelWithString: "Back")
     let actionsKeys = KeycapsView()
-    /// Static footer label/keycap sizes measured once per build instead of every layoutFooter call.
-    struct FooterMetrics {
-        var actionsKeys = NSSize.zero
-        var actionsLabel = NSSize.zero
-        var backKeys: NSSize?
-        var backLabel: NSSize?
-        var statusHeight: CGFloat?
-    }
-    var footerMetrics = FooterMetrics()
     /// Commands from the actions menu shown in the footer, left of "Actions", as many as fit.
     var footerHints: [(label: NSTextField, keys: KeycapsView, run: () -> Void)] = []
     /// Every hint the footer has shown since it was built, by title and keys.
-    var hintViews: [String: (label: NSTextField, keys: KeycapsView, capsSize: NSSize)] = [:]
+    var hintViews: [String: (label: NSTextField, keys: KeycapsView)] = [:]
     let actionsMenuView = FlippedView()
     var menuRows: [MenuRow] = []
     var statusClear: DispatchWorkItem?
@@ -242,9 +212,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         field.delegate = self
         secretField.delegate = self
         menuField.delegate = self
-        NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateEditorSelectionColor() }
-        }
         apply(config: config)
     }
 
