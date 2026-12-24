@@ -88,8 +88,8 @@ Thyra works alone, and together with [Kalon](https://github.com/Kalon-apps/Kalon
 ## Where it comes from
 
 Thyra is based on [raymarch](https://github.com/SylvanFranklin/raymarch) by Sylvan Franklin, and most of
-the code is his. He did not make this version and does not support it, so please don't send him questions
-or bugs about Thyra.
+the code comes from there. Sylvan Franklin did not make this version and does not support it, so please
+don't send questions or bugs about Thyra there.
 
 The changes: a stricter search, a switch for every kind of row, Homebrew suggestions while you type,
 files of a removed app that are kept unless you select them, and a new icon. Dictation, the password

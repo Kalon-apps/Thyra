@@ -59,7 +59,7 @@ final class AboutView: FlippedView {
         add(Origin.purpose, 0.85, quiet, after: 1.1)
         add("Version \(version)\(commit)", 0.85, bright, after: 0.25)
         add(Origin.licence, 0.85, bright, after: 0.25)
-        add("\(Origin.credit). \(Origin.note).", 0.85, bright, after: 0)
+        add("\(Origin.credit), \(Origin.note).", 0.85, bright, after: 0)
         return all
     }
 

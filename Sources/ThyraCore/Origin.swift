@@ -7,5 +7,5 @@ public enum Origin {
     public static let licence = "MIT licence, © 2026 Sylvan Franklin and Swarnim114"
     public static let link = "https://github.com/SylvanFranklin/raymarch"
     public static let credit = "Thyra is based on raymarch by Sylvan Franklin"
-    public static let note = "He did not make this version and does not support it"
+    public static let note = "who did not make this version and does not support it"
 }
