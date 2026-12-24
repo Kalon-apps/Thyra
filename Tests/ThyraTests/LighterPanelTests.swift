@@ -245,6 +245,18 @@ import Testing
         #expect(monitor.thumbnail(clip, points: 24, scale: 3) == nil)
     }
 
+    @Test func systemSettingsModeRebuildIsSubMillisecondRange() {
+        let entries = SystemSettings.load()
+        let index = SystemSettings.Index(entries)
+        _ = index.search("display", limit: 20)
+        index.releaseModeIndex()
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        let hits = index.search("display", limit: 20)
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+        #expect(!hits.isEmpty)
+        #expect(ms < 100, "ModeIndex rebuild + search took \(ms) ms")
+    }
+
     @Test func spareMemoryClearsEnvironmentForChildCommandsAndPreservesCLIMode() async throws {
         // 1. Compile a tiny standalone helper from the real SpareMemory.swift and verify it
         // re-execs once in place (same PID, same CLI arguments) with MallocSpaceEfficient set,

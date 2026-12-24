@@ -285,7 +285,7 @@ final class ClipboardMonitor {
         return nil
     }
 
-    /// Drops the oldest cached thumbnails beyond `maxCount`, keeping the most recent visible ones warm.
+    /// Drops cached thumbnails beyond `maxCount`, keeping the newest clipboard history images warm first.
     func trimThumbnails(keeping maxCount: Int) {
         let keep = max(0, maxCount)
         guard thumbnails.count > keep else { return }
@@ -294,10 +294,29 @@ final class ClipboardMonitor {
             thumbnailOrder.removeAll(keepingCapacity: false)
             return
         }
-        let drop = thumbnailOrder.count - keep
-        if drop > 0 {
-            for key in thumbnailOrder.prefix(drop) { thumbnails.removeValue(forKey: key) }
-            thumbnailOrder.removeFirst(drop)
+        var pinned = Set<String>()
+        for entry in history.entries {
+            if let file = entry.image?.file {
+                pinned.insert(file)
+                if pinned.count == keep { break }
+            }
+        }
+        var excess = thumbnails.count - keep
+        if excess > 0 {
+            var remaining: [String] = []
+            remaining.reserveCapacity(thumbnailOrder.count)
+            for key in thumbnailOrder {
+                if excess > 0, !pinned.contains(key), thumbnails.removeValue(forKey: key) != nil {
+                    excess -= 1
+                } else if thumbnails[key] != nil {
+                    remaining.append(key)
+                }
+            }
+            if excess > 0 {
+                for key in remaining.prefix(excess) { thumbnails.removeValue(forKey: key) }
+                remaining.removeFirst(min(excess, remaining.count))
+            }
+            thumbnailOrder = remaining
         }
     }
 
