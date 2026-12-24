@@ -245,6 +245,91 @@ import Testing
         #expect(monitor.thumbnail(clip, points: 24, scale: 3) == nil)
     }
 
+    @Test func spareMemoryClearsEnvironmentForChildCommandsAndPreservesCLIMode() async throws {
+        // 1. Compile a tiny standalone helper from the real SpareMemory.swift and verify it
+        // re-execs once in place (same PID, same CLI arguments) with MallocSpaceEfficient set,
+        // removes the word afterwards, and never passes it to child commands.
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("thyra-spare-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: folder) }
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let helperMain = folder.appendingPathComponent("main.swift")
+        let program = folder.appendingPathComponent("small")
+        try """
+        import Foundation
+        func say(_ when: String) {
+            let word = getenv("MallocSpaceEfficient") == nil ? "without" : "with"
+            FileHandle.standardOutput.write(Data("\\(when) \\(getpid()) \\(CommandLine.arguments.dropFirst()) \\(word)\\n".utf8))
+        }
+        say("begins")
+        SpareMemory.giveBack()
+        say("goes on")
+        let child = Process(), out = Pipe()
+        child.executableURL = URL(fileURLWithPath: "/bin/sh")
+        child.arguments = ["-c", "printenv MallocSpaceEfficient || echo ABSENT"]
+        child.standardOutput = out
+        try child.run()
+        let childOut = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        child.waitUntilExit()
+        FileHandle.standardOutput.write(Data("child \\(childOut)".utf8))
+        """.write(to: helperMain, atomically: true, encoding: .utf8)
+
+        func runHelper(_ path: String, _ args: [String]) throws -> (pid: pid_t, said: String) {
+            let process = Process(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+            process.arguments = ["-e", "alarm 40; exec @ARGV", path] + args
+            var env = ProcessInfo.processInfo.environment
+            env.removeValue(forKey: SpareMemory.word)
+            process.environment = env
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            let said = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0, "helper failed: \(said)")
+            return (process.processIdentifier, said)
+        }
+
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let realSource = repoRoot.appendingPathComponent("Sources/Thyra/SpareMemory.swift").path
+        _ = try runHelper("/usr/bin/swiftc", [realSource, helperMain.path, "-o", program.path])
+        let (pid, said) = try runHelper(program.path, ["--snapshot", "two words"])
+        let who = "\(pid) [\"--snapshot\", \"two words\"]"
+        #expect(said == "begins \(who) without\nbegins \(who) with\ngoes on \(who) without\nchild ABSENT\n")
+
+        // 2. Subprocess and ScriptRunner started after SpareMemory.giveBack() never see the word.
+        let prior = getenv(SpareMemory.word).map { String(cString: $0) }
+        defer {
+            if let prior { setenv(SpareMemory.word, prior, 1) } else { unsetenv(SpareMemory.word) }
+        }
+        setenv(SpareMemory.word, "1", 1)
+        SpareMemory.giveBack()
+        #expect(getenv(SpareMemory.word) == nil)
+        #expect(ProcessInfo.processInfo.environment[SpareMemory.word] == nil)
+
+        let child = await Subprocess.capture("/bin/sh", ["-c", "printenv MallocSpaceEfficient || echo ABSENT"])
+        #expect(child.code == 0)
+        #expect(child.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "ABSENT")
+
+        let scriptCfg = try Config.parse("""
+        [scripts.envcheck]
+        name = "envcheck"
+        run = "printenv MallocSpaceEfficient || echo ABSENT"
+        output = "copy"
+        """)
+        let script = try #require(scriptCfg.scripts["envcheck"])
+        let scriptResult = await ScriptRunner.run(script, query: "")
+        switch scriptResult {
+        case .success(let out):
+            #expect(out.trimmingCharacters(in: .whitespacesAndNewlines) == "ABSENT")
+        case .failure(let err):
+            Issue.record("ScriptRunner failed: \(err.message) \(err.stderr)")
+        }
+    }
+
     @Test func rowLayersPreserveTallGlyphInkInTitleAliasesAndRightSide() throws {
         _ = NSApplication.shared
         let samples = [

@@ -3,12 +3,6 @@ import ThyraCore
 
 let args = CommandLine.arguments.dropFirst()
 
-// macOS AutoFill (passwords, one-time codes) keeps a window of its own under every focused text field.
-// When it shows over the search field, it is a blank rounded rectangle on top of the rows. Thyra has
-// no field AutoFill can fill, so AppKit's AutoFill heuristics are off for the whole app. AppKit reads
-// this once, so it is set before the app starts.
-UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
-
 if args.contains("--help") {
     print("usage: thyra [--check | --show | --snapshot FILE | --bench | --measure | --clipboard-key-from SERVICE]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --measure     run hidden beside the one in use, be used for a while and rest, to measure it\n  --clipboard-key-from SERVICE\n                take over the key of a copied clipboard history from another app's Keychain item, and exit\n\n\(Origin.credit) (\(Origin.link)).\n\(Origin.note).")
     exit(0)
@@ -49,6 +43,14 @@ if let i = args.firstIndex(of: "--clipboard-key-from") {
     print(problem ?? "The clipboard history's key is taken over.")
     exit(problem == nil ? 0 : 1)
 }
+
+SpareMemory.giveBack()
+
+// macOS AutoFill (passwords, one-time codes) keeps a window of its own under every focused text field.
+// When it shows over the search field, it is a blank rounded rectangle on top of the rows. Thyra has
+// no field AutoFill can fill, so AppKit's AutoFill heuristics are off for the whole app. AppKit reads
+// this once, so it is set before the app starts.
+UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
