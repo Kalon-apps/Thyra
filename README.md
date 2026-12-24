@@ -1,7 +1,9 @@
+<img src="docs/icon.png" width="128" alt="A winged sandal steps over the threshold of an open door">
+
 # Thyra
 
 A small, quick launcher for macOS that you use from the keyboard. Press `⌥Space`, type a few letters,
-press `Return`. *Thyra* is Greek for door.
+press `Return`. *Thyra* (θύρα) is Greek for door.
 
 - **Opens** apps, web addresses, saved links, system settings and files.
 - **Runs** commands: sleep, empty the Trash, screenshots, text from the screen, colour picker, emoji.
@@ -19,7 +21,7 @@ happens to have those letters somewhere.
 You need macOS 13 or later and Apple's Command Line Tools (`xcode-select --install`).
 
 ```sh
-git clone --recurse-submodules <address of this repository> Thyra
+git clone --recurse-submodules https://github.com/Kalon-apps/Thyra.git
 cd Thyra
 make install
 ```
