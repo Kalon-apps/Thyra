@@ -142,16 +142,35 @@ final class DetailView: FlippedView {
         }
     }
 
-    /// The last image previews, at the size they were shown.
-    private static let previews: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 8
-        return cache
-    }()
+    /// The last image previews, at the size they were shown (most recently shown at the end).
+    private static var previews: [String: NSImage] = [:]
+    private static var previewOrder: [String] = []
+    private static let previewLimit = 8
+    private static let idlePreviewLimit = 2
 
-    /// Drops cached image previews and any hidden preview content while the panel rests closed.
+    private static func touchPreview(_ key: String) {
+        if previewOrder.last == key { return }
+        if let i = previewOrder.firstIndex(of: key) { previewOrder.remove(at: i) }
+        previewOrder.append(key)
+    }
+
+    private static func trimPreviews(keeping maxCount: Int) {
+        let keep = max(0, maxCount)
+        guard previews.count > keep else { return }
+        var excess = previews.count - keep
+        var removed = 0
+        while excess > 0, removed < previewOrder.count {
+            let key = previewOrder[removed]
+            removed += 1
+            if previews.removeValue(forKey: key) != nil { excess -= 1 }
+        }
+        if removed > 0 { previewOrder.removeFirst(removed) }
+    }
+
+    /// Drops older cached image previews (keeping the last two so reopening shows them immediately)
+    /// and clears hidden preview view state while the panel rests closed.
     func clearHidden() {
-        Self.previews.removeAllObjects()
+        Self.trimPreviews(keeping: Self.idlePreviewLimit)
         guard isHidden else { return }
         shown = nil
         termGroup = nil
@@ -165,14 +184,20 @@ final class DetailView: FlippedView {
     /// the main thread, at the size it shows and no larger; the pane is empty until then.
     private func showImage(_ url: URL, decrypt: (@Sendable (Data) -> Data?)?, id: String, in area: NSSize) {
         let scale = window?.backingScaleFactor ?? 2
-        let key = "\(url.path) \(Int(area.width))x\(Int(area.height))@\(scale)" as NSString
-        if let hit = Self.previews.object(forKey: key) { image.image = hit; return }
+        let key = "\(url.path) \(Int(area.width))x\(Int(area.height))@\(scale)"
+        if let hit = Self.previews[key] {
+            Self.touchPreview(key)
+            image.image = hit
+            return
+        }
         image.image = nil
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let (pixels, size) = DetailView.preview(url, decrypt: decrypt, fitting: area, scale: scale) else { return }
             DispatchQueue.main.async { [weak self] in
                 let made = NSImage(cgImage: pixels, size: size)
-                DetailView.previews.setObject(made, forKey: key)
+                DetailView.previews[key] = made
+                DetailView.touchPreview(key)
+                DetailView.trimPreviews(keeping: DetailView.previewLimit)
                 // The selection may have moved on.
                 if let self, self.shown == id { self.image.image = made }
             }

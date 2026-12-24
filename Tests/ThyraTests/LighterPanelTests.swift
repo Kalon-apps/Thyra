@@ -434,6 +434,59 @@ import Testing
         #expect(bytes(got1) == want1)
     }
 
+    @Test func detailViewIdleCleanupKeepsLastTwoImagePreviewsForImmediateReopen() async throws {
+        _ = NSApplication.shared
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("thyra-detail-keep2-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        func makeImage(_ name: String, red: CGFloat) throws -> PanelDetail {
+            let url = dir.appendingPathComponent(name)
+            let cg = try #require(IconCache.bitmap(px: 128, space: CGColorSpace(name: CGColorSpace.sRGB)!) { ctx in
+                ctx.setFillColor(CGColor(red: red, green: 0.4, blue: 0.7, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
+            })
+            let png = try #require(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
+            try png.write(to: url)
+            return PanelDetail(id: name, preview: .image(url, decrypt: nil), information: [])
+        }
+
+        let d1 = try makeImage("a.png", red: 0.2)
+        let d2 = try makeImage("b.png", red: 0.5)
+        let d3 = try makeImage("c.png", red: 0.8)
+
+        let view = DetailView(frame: NSRect(x: 0, y: 0, width: 320, height: 280))
+        view.style(Config.standard.appearance, font: .systemFont(ofSize: 14))
+        func shownImage() -> NSImage? {
+            view.subviews.compactMap { $0 as? NSImageView }.first { !$0.isHidden }?.image
+        }
+        func showAndWait(_ d: PanelDetail) async throws {
+            view.show(d)
+            for _ in 0..<100 where shownImage() == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(shownImage() != nil)
+        }
+
+        try await showAndWait(d1)
+        try await showAndWait(d2)
+        try await showAndWait(d3)
+
+        view.show(nil)
+        view.clearHidden()
+
+        // The last two previews (d3, d2) must appear synchronously with no blank flash.
+        view.show(d3)
+        #expect(shownImage() != nil, "Last preview must stay cached across idle cleanup")
+        view.show(d2)
+        #expect(shownImage() != nil, "Second-to-last preview must stay cached across idle cleanup")
+
+        // Older previews beyond the last two are dropped on idle cleanup and reload on demand.
+        view.show(d1)
+        #expect(shownImage() == nil)
+        for _ in 0..<100 where shownImage() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(shownImage() != nil)
+    }
+
     @Test func systemSettingsModeRebuildIsSubMillisecondRange() {
         let entries = SystemSettings.load()
         let index = SystemSettings.Index(entries)
