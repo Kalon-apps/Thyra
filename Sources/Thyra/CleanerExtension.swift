@@ -249,7 +249,7 @@ final class CleanerExtension: LauncherExtension {
             if chosen { s.chosen.remove(item.id) } else { s.chosen.insert(item.id) }
             host.refresh(Self.kindName)
         }
-        made.launchTitle = chosen ? "Leave It" : "Choose It"
+        if item.way != .shown, item.held == nil { made.launchTitle = chosen ? "Leave It" : "Choose It" }
         made.openInApp = showInFinder(item, s.world)
         if item.way != .shown {
             let ids = Set(s.items(item.kind).filter { $0.held == nil }.map(\.id))
@@ -267,6 +267,11 @@ final class CleanerExtension: LauncherExtension {
         return { if ProcessInfo.processInfo.systemUptime - shown >= pause { action() } }
     }
 
+    /// Someone who types "no" and Return means no, so a question takes no answer while there is text.
+    private static func answers(_ query: String, _ rows: [PanelItem]) -> PanelResults {
+        PanelResults(query.isEmpty ? rows : [row("Nothing is removed while text is typed", "info.circle", "Escape goes back")])
+    }
+
     private func questionMode(_ items: [Cleaner.Item], back: @escaping () -> Void) -> PanelMode {
         let trash = items.filter { $0.way == .trash }
         let own = items.filter { if case .tool = $0.way { true } else { false } }
@@ -280,7 +285,7 @@ final class CleanerExtension: LauncherExtension {
         rows += line(own, "is cleared by its own tool, for good", "are cleared by their own tools, for good", "hammer", "made again")
         rows += line(trash, "goes to the Trash", "go to the Trash", "trash", "you can put it back")
         if own.contains(where: { $0.way == .tool("brew") }) { rows.append(Self.row("Homebrew also removes versions it has replaced", "info.circle")) }
-        return PanelMode(name: Self.questionName, placeholder: "remove?", search: { _ in PanelResults(rows) }, onClose: back, allowsLaunchRepeat: false)
+        return PanelMode(name: Self.questionName, placeholder: "remove?", search: { Self.answers($0, rows) }, onClose: back, allowsLaunchRepeat: false)
     }
 
     private func askToEmpty() {
@@ -293,8 +298,8 @@ final class CleanerExtension: LauncherExtension {
             s.phase = .asked
             host.show(workMode, "")
         }
-        host.show(PanelMode(name: Self.questionName, placeholder: "empty?", search: { _ in
-            PanelResults([Self.row("Empty the Trash\(size)?", "questionmark.circle", "Return empties it · Escape goes back", action: empty), Self.row("Everything in it is deleted for good", "info.circle")])
+        host.show(PanelMode(name: Self.questionName, placeholder: "empty?", search: {
+            Self.answers($0, [Self.row("Empty the Trash\(size)?", "questionmark.circle", "Return empties it · Escape goes back", action: empty), Self.row("Everything in it is deleted for good", "info.circle")])
         }, onClose: { [weak self] in
             guard let self else { return }
             if case .done = s.phase { host.show(workMode, "") } else { backToList() }
@@ -355,7 +360,7 @@ final class CleanerExtension: LauncherExtension {
                 let label = "\(n + 1) of \(count)" + (freed > 0 ? " · \(Cleaner.size(freed)) freed" : "") + (s.stop.isAsked ? "" : " · Escape stops")
                 return PanelResults([PanelItem(title: s.stop.isAsked ? "Stopping…" : "Removing \(title)", kind: ItemKind(label: label, standalone: true), keepsOpen: true, busy: true) {}])
             case .done(let outcomes): return PanelResults(result(outcomes, s))
-            case .asked: return PanelResults([Self.row("Finder empties the Trash", "checkmark.circle", "it can take a while")])
+            case .asked: return PanelResults([Self.row("Finder was asked to empty the Trash", "checkmark.circle", "it can take a while")])
             case .looking: return .empty
             }
         }, onClose: { [weak self] in

@@ -129,6 +129,9 @@ public enum CleanerFiles {
         UnsafeRawPointer(entry).advanced(by: nameOffset).assumingMemoryBound(to: CChar.self)
     }
 
+    /// Whether something is a folder that can be opened without macOS loading it from iCloud.
+    static func mayEnter(_ st: stat) -> Bool { st.st_mode & S_IFMT == S_IFDIR && st.st_flags & UInt32(SF_DATALESS) == 0 }
+
     private static func nanoseconds(_ t: timespec) -> Int64 { Int64(t.tv_sec) * 1_000_000_000 + Int64(t.tv_nsec) }
     /// Deeper folders than this count as something Thyra can't open.
     private static let deepest = 100
@@ -191,7 +194,7 @@ public enum CleanerFiles {
             out.device = found.st_dev
             out.inode = found.st_ino
             out.isFolder = found.st_mode & S_IFMT == S_IFDIR
-            var shared: [UInt64: (links: UInt16, seen: UInt16, bytes: Int64)] = [:]
+            var shared: [UInt64: (links: Int, seen: Int, bytes: Int64)] = [:]
             func add(_ st: stat) {
                 out.entries += 1
                 out.changed = max(out.changed, nanoseconds(st.st_ctimespec))
@@ -199,7 +202,7 @@ public enum CleanerFiles {
                 if st.st_flags & UInt32(SF_DATALESS) != 0 { out.online = true }
                 let bytes = Int64(st.st_blocks) * 512
                 if st.st_nlink > 1, st.st_mode & S_IFMT == S_IFREG {
-                    shared[st.st_ino, default: (st.st_nlink, 0, bytes)].seen += 1
+                    shared[st.st_ino, default: (Int(st.st_nlink), 0, bytes)].seen += 1
                 } else { out.bytes += bytes }
             }
             func look(_ folder: Int32, _ name: UnsafePointer<CChar>, depth: Int) {
@@ -212,7 +215,7 @@ public enum CleanerFiles {
                     if watch { inspect(String(cString: next).lowercased(), isFolder: st.st_mode & S_IFMT == S_IFDIR) }
                     guard st.st_dev == found.st_dev else { out.otherDisk = true; return !stop.isAsked }
                     add(st)
-                    if st.st_mode & S_IFMT == S_IFDIR { look(inside, next, depth: depth + 1) }
+                    if mayEnter(st) { look(inside, next, depth: depth + 1) }
                     return !stop.isAsked
                 }
                 if !whole { out.unreadable = true }
@@ -222,7 +225,7 @@ public enum CleanerFiles {
                 if out.precious == nil, preciousNames.contains(name) || preciousEndings.contains(where: name.hasSuffix) { out.precious = name }
             }
             add(found)
-            if out.isFolder { look(folder, name, depth: 0) }
+            if mayEnter(found) { look(folder, name, depth: 0) }
             if stop.isAsked { throw CancellationError() }
             for file in shared.values where file.seen >= file.links { out.bytes += file.bytes }
             return out

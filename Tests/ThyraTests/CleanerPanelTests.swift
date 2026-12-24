@@ -139,6 +139,22 @@ import Testing
         #expect(!has("Library/Caches/us.zoom.xos/data"))
     }
 
+    /// Someone who types "no" and Return means no.
+    @Test func typedTextNeverAnswers() async throws {
+        try fill()
+        let ext = try make()
+        try await open(ext)
+        try press("App caches")
+        try press("Remove 3 things")
+        for row in rows("no") { row.action() }
+        #expect(titles().first?.hasSuffix("?") == true && has("Library/Caches/us.zoom.xos/data"))
+        mode?.onClose?()
+        mode?.onClose?()
+        try press("Trash")
+        for row in rows("no") { row.action() }
+        #expect(emptied == 0)
+    }
+
     @Test func theListSaysWhatIsInUse() async throws {
         try fill()
         running = [.init(id: "org.mozilla.firefox", name: "Firefox")]

@@ -115,7 +115,7 @@ extension Cleaner {
         return []
     }
 
-    private static func isFolder(_ st: stat) -> Bool { st.st_mode & S_IFMT == S_IFDIR }
+    private static func isFolder(_ st: stat) -> Bool { CleanerFiles.mayEnter(st) }
     private static func isFile(_ st: stat) -> Bool { st.st_mode & S_IFMT == S_IFREG }
     private static func days(since seconds: Int64, _ world: World) -> Int { Int((world.now().timeIntervalSince1970 - Double(seconds)) / 86_400) }
 

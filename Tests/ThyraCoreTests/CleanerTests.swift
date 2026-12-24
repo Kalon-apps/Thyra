@@ -189,6 +189,13 @@ final class Notes<T: Sendable>: Sendable {
         #expect(home.has("Library/Caches/us.zoom.xos/x") && home.has("Library/Caches/org.example.draw.ShipIt/x"))
     }
 
+    /// Their folders have neither their id nor all of their name.
+    @Test func appsWithAnotherFolderName() {
+        let apps = [Cleaner.App(id: "app.zen-browser.zen", name: "Zen Browser"), .init(id: "com.operasoftware.Opera", name: "Opera")]
+        #expect(Cleaner.apps(of: "zen", among: apps).map(\.name) == ["Zen Browser"])
+        #expect(Cleaner.apps(of: "com.operasoftware.Opera", among: apps).map(\.name) == ["Opera"])
+    }
+
     @Test mutating func anAppStartedAfterTheLookIsRespected() throws {
         try home.file("Library/Caches/us.zoom.xos/x", 90_000)
         let items = scan(.apps)

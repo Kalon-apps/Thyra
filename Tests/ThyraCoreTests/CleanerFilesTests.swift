@@ -206,4 +206,13 @@ final class FakeHome {
         #expect(CleanerUse.user(of: home.at("c/ap")) == nil)
         #expect(CleanerUse.user(of: home.at("other"), named: ["sleep"]) == "sleep")
     }
+
+    /// Opening a folder that is only in iCloud makes macOS load it. The mark itself can't be made in a test.
+    @Test func whatIsOnlyInICloudIsNotOpened() {
+        var st = stat()
+        st.st_mode = S_IFDIR
+        #expect(CleanerFiles.mayEnter(st))
+        st.st_flags = UInt32(SF_DATALESS)
+        #expect(!CleanerFiles.mayEnter(st))
+    }
 }

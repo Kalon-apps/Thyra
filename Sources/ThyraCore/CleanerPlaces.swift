@@ -93,7 +93,7 @@ extension Cleaner {
 
     /// Apps whose cache folder has neither their id nor their name.
     private static let owners = ["chrome": "com.google.chrome", "steam": "com.valvesoftware.steam", "bravesoftware": "com.brave.browser",
-                                 "arc": "company.thebrowser.browser", "deriveddata": "com.apple.dt.xcode"]
+                                 "zen": "app.zen-browser.zen", "arc": "company.thebrowser.browser", "deriveddata": "com.apple.dt.xcode"]
 
     /// The apps that a folder in Caches or Logs belongs to, by its name.
     static func apps(of folder: String, among apps: [App]) -> [App] {
