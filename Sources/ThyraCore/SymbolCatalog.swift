@@ -414,6 +414,11 @@ public struct SymbolCatalog: Sendable {
         }
     }
 
+    /// Filename of the current build/OS Unicode named-character cache inside ~/Library/Caches/thyra.
+    public static var currentNamedCacheFileName: String {
+        NamedTable.cacheURL().lastPathComponent
+    }
+
     /// True if the on-disk Unicode named-character cache file exists and its header matches this build/OS.
     public static var hasValidNamedCache: Bool {
         NamedTable.hasValidHeader(at: NamedTable.cacheURL(), curatedHash: NamedTable.curatedHash())

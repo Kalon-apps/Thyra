@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         colorPicker.apply(config.colorPicker)
         if !measuring { registerHotKey() }
         watchConfig()
+        CacheCleanup.runInBackground()
         reloadLua()
         rescan()
         if CommandLine.arguments.contains("--show") { panel.present(startMode) }

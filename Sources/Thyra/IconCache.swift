@@ -335,7 +335,7 @@ final class IconCache: @unchecked Sendable {
         let rawFile = adHocDiskURL(path: key.path, mtime: mt, px: px, space: space)
 
         // Fast disk hit: mmap the pre-converted raw BGRA file (0 dirty pixels, ~10 us).
-        var image = Self.readRawMappedImage(at: rawFile, px: px, space: space)
+        var image = readRawMappedImage(at: rawFile, px: px, space: space)
         if image == nil {
             if let buf = Self.renderRawPixels(path: key.path, px: px, space: space) {
                 image = Self.cgImage(copying: buf, px: px, space: space)
@@ -488,15 +488,21 @@ final class IconCache: @unchecked Sendable {
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
-    private static func readRawMappedImage(at url: URL, px: Int, space: CGColorSpace) -> CGImage? {
+    private func readRawMappedImage(at url: URL, px: Int, space: CGColorSpace) -> CGImage? {
         let expected = px * px * 4
         let fd = open(url.path, O_RDONLY)
         guard fd >= 0 else { return nil }
         var st = stat()
         guard fstat(fd, &st) == 0, Int(st.st_size) == expected else { close(fd); return nil }
+        let fileMtime = st.st_mtimespec.tv_sec
         let mapped = mmap(nil, expected, PROT_READ, MAP_PRIVATE, fd, 0)
         close(fd)
         guard mapped != MAP_FAILED, let ptr = mapped else { return nil }
+        if time(nil) - fileMtime > 86_400 {
+            writes.async {
+                try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+            }
+        }
         guard let provider = CGDataProvider(dataInfo: UnsafeMutableRawPointer(bitPattern: expected),
                                             data: ptr, size: expected,
                                             releaseData: { info, data, size in
@@ -508,7 +514,7 @@ final class IconCache: @unchecked Sendable {
         }
         return CGImage(width: px, height: px, bitsPerComponent: 8, bitsPerPixel: 32,
                        bytesPerRow: px * 4, space: space,
-                       bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                       bitmapInfo: CGBitmapInfo(rawValue: Self.bitmapInfo),
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 

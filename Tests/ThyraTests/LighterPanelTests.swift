@@ -487,6 +487,107 @@ import Testing
         #expect(shownImage() != nil)
     }
 
+    @Test func cacheCleanupRemovesOnlyStaleThyraFilesInsideItsFolder() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("thyra-cleanup-\(UUID().uuidString)", isDirectory: true)
+        let cacheDir = root.appendingPathComponent("thyra", isDirectory: true)
+        let iconsDir = cacheDir.appendingPathComponent("icons", isDirectory: true)
+        let rawDir = iconsDir.appendingPathComponent("raw", isDirectory: true)
+        let outsideFile = root.appendingPathComponent("outside.bin")
+        try fm.createDirectory(at: rawDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let now = Date()
+        let oldDate = now.addingTimeInterval(-31 * 86_400)
+        let recentDate = now.addingTimeInterval(-10 * 86_400)
+
+        func touch(_ url: URL, date: Date = now) throws {
+            try Data("x".utf8).write(to: url)
+            try fm.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+
+        // Top-level cache files.
+        let currentUnicode = cacheDir.appendingPathComponent(SymbolCatalog.currentNamedCacheFileName)
+        let oldUnicode = cacheDir.appendingPathComponent("unicode-named-v1-Version_14.0.bin")
+        let revertedSettings = cacheDir.appendingPathComponent("system-settings-v1-Version_15.0-0123456789abcdef.bin")
+        let unrelatedTop = cacheDir.appendingPathComponent("keep-me.bin")
+        let symlinkOutside = cacheDir.appendingPathComponent("unicode-named-v1-symlink.bin")
+        try touch(outsideFile)
+        try touch(currentUnicode)
+        try touch(oldUnicode)
+        try touch(revertedSettings)
+        try touch(unrelatedTop)
+        try fm.createSymbolicLink(at: symlinkOutside, withDestinationURL: outsideFile)
+
+        // icons/ files: old PNG icons removed, atlas and unrelated PNGs kept.
+        let oldPng = iconsDir.appendingPathComponent("_Applications_Safari.app-1700000000-48.png")
+        let atlas = iconsDir.appendingPathComponent("atlas-v1-54-0123456789abcdef.bin")
+        let userPng = iconsDir.appendingPathComponent("my-icon.png")
+        try touch(oldPng)
+        try touch(atlas)
+        try touch(userPng)
+
+        // icons/raw/ files: older mtime for same (path, px, space) removed, >30d unused removed, recent kept.
+        let supersededRaw = rawDir.appendingPathComponent("0123456789abcdef-1700000001-48-fedcba9876543210.bin")
+        let latestRaw = rawDir.appendingPathComponent("0123456789abcdef-1700000999-48-fedcba9876543210.bin")
+        let staleRaw = rawDir.appendingPathComponent("1111111111111111-1700000001-48-fedcba9876543210.bin")
+        let recentRaw = rawDir.appendingPathComponent("2222222222222222-1700000001-48-fedcba9876543210.bin")
+        let unrelatedRaw = rawDir.appendingPathComponent("custom-notes.bin")
+        try touch(supersededRaw, date: recentDate)
+        try touch(latestRaw, date: recentDate)
+        try touch(staleRaw, date: oldDate)
+        try touch(recentRaw, date: recentDate)
+        try touch(unrelatedRaw, date: oldDate)
+
+        // A raw icon that was created 31 days ago but read today must stay after cleanup.
+        let sampleFile = root.appendingPathComponent("sample.txt")
+        try Data("hello".utf8).write(to: sampleFile)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let c1 = IconCache(directory: iconsDir)
+        let v1 = IconCache.Visible(cache: c1)
+        v1.beginFrame()
+        _ = v1.icon(for: sampleFile.path, points: 24, scale: 2, space: space)
+        var done1 = false
+        v1.load(in: space) { done1 = true }
+        for _ in 0..<100 where !done1 { try await Task.sleep(for: .milliseconds(15)) }
+        c1.flushWrites()
+
+        let createdRaws = try fm.contentsOfDirectory(at: rawDir, includingPropertiesForKeys: nil)
+            .filter { ![supersededRaw, latestRaw, staleRaw, recentRaw, unrelatedRaw].map(\.lastPathComponent).contains($0.lastPathComponent) }
+        let activeRaw = try #require(createdRaws.first)
+        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: activeRaw.path)
+
+        // Reading activeRaw via a fresh IconCache refreshes its timestamp.
+        let c2 = IconCache(directory: iconsDir)
+        let v2 = IconCache.Visible(cache: c2)
+        v2.beginFrame()
+        _ = v2.icon(for: sampleFile.path, points: 24, scale: 2, space: space)
+        var done2 = false
+        v2.load(in: space) { done2 = true }
+        for _ in 0..<100 where !done2 { try await Task.sleep(for: .milliseconds(15)) }
+        c2.flushWrites()
+
+        CacheCleanup.clean(directory: cacheDir, now: now)
+
+        #expect(fm.fileExists(atPath: currentUnicode.path))
+        #expect(!fm.fileExists(atPath: oldUnicode.path))
+        #expect(!fm.fileExists(atPath: revertedSettings.path))
+        #expect(fm.fileExists(atPath: unrelatedTop.path))
+        #expect(fm.fileExists(atPath: outsideFile.path))
+        #expect((try? fm.destinationOfSymbolicLink(atPath: symlinkOutside.path)) != nil)
+
+        #expect(!fm.fileExists(atPath: oldPng.path))
+        #expect(fm.fileExists(atPath: atlas.path))
+        #expect(fm.fileExists(atPath: userPng.path))
+
+        #expect(!fm.fileExists(atPath: supersededRaw.path))
+        #expect(fm.fileExists(atPath: latestRaw.path))
+        #expect(!fm.fileExists(atPath: staleRaw.path))
+        #expect(fm.fileExists(atPath: recentRaw.path))
+        #expect(fm.fileExists(atPath: unrelatedRaw.path))
+        #expect(fm.fileExists(atPath: activeRaw.path))
+    }
+
     @Test func systemSettingsModeRebuildIsSubMillisecondRange() {
         let entries = SystemSettings.load()
         let index = SystemSettings.Index(entries)
