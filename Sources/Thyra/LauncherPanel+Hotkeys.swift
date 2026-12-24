@@ -49,8 +49,7 @@ extension LauncherPanel {
         readyImages.removeAll(keepingCapacity: false)
         detailView.clearHidden()
         onIdleCleanup()
-        // Return pooled row pages and already-freed empty malloc magazines back to the OS.
-        RowView.drainPixelPool()
+        // Return already-freed empty malloc magazines back to the OS.
         malloc_zone_pressure_relief(nil, 0)
     }
 
