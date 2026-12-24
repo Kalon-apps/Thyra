@@ -59,10 +59,26 @@ final class SystemSettingsExtension: LauncherExtension {
         return shown.map { item($0, prefix: false) }
     }
 
+    /// Icons that only Apple's own programs can draw, each with the public one that comes closest.
+    private static let publicIcons = [
+        "ISCurrentDevice": "laptopcomputer", "appearance": "circle.lefthalf.filled",
+        "dots.below.lock.fill": "lock.fill", "photos": "photo",
+    ]
+    private static var drawable: [String: Bool] = [:]
+
+    /// The icon a pane names, or one that can be drawn in its place.
+    static func icon(named name: String?) -> String {
+        guard let name else { return "gearshape" }
+        let icon = publicIcons[name] ?? name
+        let known = drawable[icon] ?? (NSImage(systemSymbolName: icon, accessibilityDescription: nil) != nil)
+        drawable[icon] = known
+        return known ? icon : "gearshape"
+    }
+
     /// `prefix` marks the row as a setting in the main search; the command's own list has no need of it.
     private func item(_ e: SystemSettings.Entry, prefix: Bool) -> PanelItem {
         PanelItem(title: (prefix ? "system: " : "") + e.title.lowercased().replacingOccurrences(of: " ", with: "_"),
-                  symbol: symbols ? e.symbol ?? "gearshape" : nil,
+                  symbol: symbols ? Self.icon(named: e.symbol) : nil,
                   kind: ItemKind(label: e.anchor == nil ? "System Settings" : e.pane), restoresFocus: false) {
             if let url = e.url { NSWorkspace.shared.open(url) }
         }
