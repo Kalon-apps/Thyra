@@ -110,7 +110,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     var query = ""
     /// The root search text when the panel last closed, for search.keep_query.
     var keptQuery = ""
-    var selected = 0
+    var selected = 0 { didSet { if selected != 0 { results.moved = true } } }
     /// Index of the first result shown; the visible rows are a window onto `results`.
     var offset = 0
     var keyMonitor: Any?

@@ -131,6 +131,10 @@ final class PanelResults {
     let count: Int
     /// Stable IDs for lists that can change order while the panel is open.
     let selectionIDs: [String]?
+    /// The first row stays highlighted while rows arrive, until someone moves to another.
+    var startsOnTop = false
+    /// Whether someone moved the highlight since the last search.
+    var moved = false
     /// What was searched when it is not everything, such as "Saved links"; shown beside the typed text.
     var scope = ""
     private let make: ((Int) -> PanelItem)?

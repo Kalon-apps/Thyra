@@ -287,10 +287,12 @@ extension LauncherPanel {
 
     private func searchKeepingSelection() {
         let ids = results.selectionIDs
-        let id = ids.flatMap { $0.indices.contains(selected) ? $0[selected] : nil }
+        let id = ids.flatMap { $0.indices.contains(selected) ? $0[selected] : nil }, moved = results.moved
         query = inputText
         results = mode.search(query)
-        if let id, let index = results.selectionIDs?.firstIndex(of: id) { selected = index }
+        results.moved = moved
+        if results.startsOnTop, !moved { selected = 0 }
+        else if let id, let index = results.selectionIDs?.firstIndex(of: id) { selected = index }
         else { selected = min(selected, max(0, results.count - 1)) }
         if ids != nil || results.selectionIDs != nil {
             offset = max(0, min(offset, results.count - rows.count, selected))
