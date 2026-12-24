@@ -28,7 +28,7 @@ final class ClipboardMonitor {
     /// Pixel edge the current thumbnails were rasterized at; invalidated if a sharper screen connects.
     private var thumbnailEdge = 0
     private static let maxThumbnails = 64
-    /// A thumbnail that was asked for is ready.
+    /// A thumbnail that was asked for, or the saved history, is ready.
     var onThumbnail: () -> Void = {}
     /// Kept while its image is on the pasteboard.
     private var tiffProvider: TIFFProvider?
@@ -57,11 +57,37 @@ final class ClipboardMonitor {
     private var keyFailedAt: Date?
     private static let keyRetryAfter: TimeInterval = 30
 
+    /// True while macOS is asked for the key away from the main thread; until then there is no key.
+    private var askingForKey = false
+
+    private var mayAskForKey: Bool {
+        !askingForKey && keyFailedAt.map { Date().timeIntervalSince($0) >= Self.keyRetryAfter } ?? true
+    }
+
+    /// Gets the key without holding up the launcher: macOS asks its owner first when this build of Thyra is new
+    /// to it, and that takes as long as the owner does. The saved history follows when the key is there.
+    private func askForKey(maxItems: Int) {
+        guard let loadKey, mayAskForKey else { return }
+        askingForKey = true
+        nonisolated(unsafe) let ask = loadKey
+        DispatchQueue.global(qos: .userInitiated).async {
+            let loaded = ask()
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                self.askingForKey = false
+                guard self.keep(loaded) != nil, self.persist, !self.persistenceReady else { return }
+                self.readSavedHistory(maxItems: maxItems)
+                self.onThumbnail()
+            } }
+        }
+    }
+
     private func key() -> SymmetricKey? {
         if let encryptionKey { return encryptionKey }
-        guard let loadKey else { return nil }
-        if let keyFailedAt, Date().timeIntervalSince(keyFailedAt) < Self.keyRetryAfter { return nil }
-        let loaded = loadKey()
+        guard let loadKey, mayAskForKey else { return nil }
+        return keep(loadKey())
+    }
+
+    private func keep(_ loaded: SymmetricKey?) -> SymmetricKey? {
         if loaded == nil {
             if keyFailedAt == nil { NSLog("thyra: could not access keychain for clipboard encryption") }
             keyFailedAt = Date()
@@ -116,7 +142,7 @@ final class ClipboardMonitor {
         persist = c.persist
         history.limit = c.maxItems
         if c.persist && (!wasPersisting || !persistenceReady) {
-            tryEnablePersistence(maxItems: c.maxItems)
+            readSavedHistory(maxItems: c.maxItems)
         } else if !c.persist && wasPersisting {
             let wasReady = persistenceReady
             let sourceFolder = ClipboardHistory.imageFolder(persist: wasReady)
@@ -135,16 +161,16 @@ final class ClipboardMonitor {
     func retryPersistenceIfNeeded() {
         guard persist && !persistenceReady else { return }
         keyFailedAt = nil
-        _ = tryEnablePersistence(maxItems: history.limit)
+        readSavedHistory(maxItems: history.limit)
     }
 
     /// Loads persisted history with the keychain key, migrates legacy plaintext images, and encrypts
     /// any temporary images copied before persistence was ready. Leaves on-disk files untouched on failure.
-    @discardableResult
-    private func tryEnablePersistence(maxItems: Int) -> Bool {
-        guard let k = key() else {
+    private func readSavedHistory(maxItems: Int) {
+        guard let k = encryptionKey else {
             persistenceReady = false
-            return false
+            askForKey(maxItems: maxItems)
+            return
         }
         do {
             var stored = try ClipboardHistory.load(from: ClipboardHistory.storeURL, limit: maxItems, key: k)
@@ -163,11 +189,9 @@ final class ClipboardMonitor {
             history = stored
             persistenceReady = true
             if !pendingEntries.isEmpty { save() }
-            return true
         } catch {
             NSLog("thyra: could not read clipboard history (skipping disk writes to keep saved history intact): \(error)")
             persistenceReady = false
-            return false
         }
     }
 
@@ -204,7 +228,7 @@ final class ClipboardMonitor {
 
     /// Converts to PNG and writes the file off the main thread, then records it.
     private func addImage(_ data: Data, source: String?, sourcePath: String?) {
-        if persist && !persistenceReady { _ = tryEnablePersistence(maxItems: history.limit) }
+        if persist && !persistenceReady { readSavedHistory(maxItems: history.limit) }
         let canPersist = persist && persistenceReady
         let encKey = canPersist ? key() : nil
         // Never write plaintext into the persisted folder if the key is unavailable.
@@ -356,7 +380,8 @@ final class ClipboardMonitor {
         if persist && !persistenceReady {
             // Retry loading once keychain becomes available; if still unavailable, skip all disk writes
             // and image pruning so saved history on disk stays intact.
-            guard tryEnablePersistence(maxItems: history.limit) else { return }
+            readSavedHistory(maxItems: history.limit)
+            guard persistenceReady else { return }
         }
         let snapshot = history, shouldPersist = persist && persistenceReady
         let encKey = shouldPersist ? key() : nil
