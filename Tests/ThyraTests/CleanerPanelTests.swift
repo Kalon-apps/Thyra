@@ -13,6 +13,9 @@ import Testing
     private var emptied = 0
     private var running: [Cleaner.App] = []
     private var delay: useconds_t = 0
+    /// The settings file as it is on the disk; nil uses what the launcher was given.
+    private var onDisk: String?
+    private var panel: LauncherPanel?
 
     init() throws {
         CleanerExtension.pause = 0
@@ -28,17 +31,23 @@ import Testing
         if size > 1_000_000 { #expect(truncate(url.path, off_t(size)) == 0) }
         let date = Date(timeIntervalSinceNow: -daysOld * 86_400)
         try FileManager.default.setAttributes([.modificationDate: date, .creationDate: date], ofItemAtPath: url.path)
+        // When it came to its folder, which macOS keeps apart.
+        var wanted = attrlist(), time = timespec(tv_sec: Int(date.timeIntervalSince1970), tv_nsec: 0)
+        wanted.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        wanted.commonattr = attrgroup_t(ATTR_CMN_ADDEDTIME)
+        #expect(setattrlist(url.path, &wanted, &time, MemoryLayout<timespec>.size, 0) == 0)
     }
     private func has(_ name: String) -> Bool { FileManager.default.fileExists(atPath: home + "/" + name) }
 
     private func make(_ toml: String = "") throws -> CleanerExtension {
+        let base = "[extensions.cleaner]\nsmallest_mb = 0\nprojects = [\"\(try #require(CleanerFiles.resolved(home)))/Code\"]\n" + toml
         let host = ExtensionHost(
             present: { [unowned self] m, _ in mode = m }, show: { [unowned self] m, _ in mode?.onLeave?(); mode = m },
-            root: { [unowned self] _ in mode = nil }, setQuery: { _ in }, refresh: { [unowned self] name in if mode?.name == name { refreshed += 1 } }, paste: {},
+            root: { [unowned self] _ in mode = nil }, setQuery: { _ in }, refresh: { [unowned self] name in if mode?.name == name { refreshed += 1; panel?.updateResults() } }, paste: {},
             symbol: { _, fallback in fallback }, iconPoints: { 24 }, warming: { false }, catalog: { ([], [], [:]) },
             uses: { _ in 0 }, prefix: { _ in "" }, commandPrefix: { _ in "" }, scopes: { [] }, catalogRows: { _, _ in [] },
             appearance: { Config.standard.appearance })
-        let made = CleanerExtension(host: host, emptyTrash: { [unowned self] in emptied += 1 }) { [unowned self] in
+        let made = CleanerExtension(host: host, emptyTrash: { [unowned self] in emptied += 1 }, read: { [unowned self] in onDisk ?? base }) { [unowned self] in
             var world = Cleaner.World(home: home, log: URL(fileURLWithPath: home + "/log/cleaner.log"))
             let running = running, delay = delay, bin = world.home + "/.Trash"
             world.installed = [.init(id: "us.zoom.xos", name: "Zoom"), .init(id: "org.mozilla.firefox", name: "Firefox"), .init(id: "org.example.draw", name: "Draw")]
@@ -48,10 +57,15 @@ import Testing
             world.toolFolders = []
             world.dockerSockets = []
             world.run = { _, _ in (false, "no tools in tests") }
-            world.trash = { try FileManager.default.moveItem(atPath: $0.path, toPath: bin + "/" + UUID().uuidString) }
+            world.trash = {
+                var place = bin + "/" + $0.lastPathComponent
+                if FileManager.default.fileExists(atPath: place) { place += " 2" }
+                try FileManager.default.moveItem(atPath: $0.path, toPath: place)
+                return URL(fileURLWithPath: place)
+            }
             return world
         }
-        let config = try Config.parse("[extensions.cleaner]\nsmallest_mb = 0\nprojects = [\"\(try #require(CleanerFiles.resolved(home)))/Code\"]\n" + toml)
+        let config = try Config.parse(base)
         try made.apply(#require(config.extensions["cleaner"]))
         return made
     }
@@ -96,6 +110,7 @@ import Testing
         #expect(has("Library/Caches/us.zoom.xos") && mode?.allowsLaunchRepeat == false)
         #expect(titles().first?.hasPrefix("Remove 2 things, 1.2 MB?") == true)
         #expect(titles().contains { $0.hasPrefix("1 is deleted for good") } && titles().contains { $0.hasPrefix("1 goes to the Trash") })
+        #expect(!rows().contains { $0.kind?.label.contains("put back") == true })
 
         try press("Remove 2 things")
         try await wait { !rows().contains(where: \.busy) }
@@ -156,12 +171,114 @@ import Testing
         #expect(emptied == 0)
     }
 
+    /// The highlighted row in a real panel, far off screen, while the list fills up.
+    private func watch(_ ext: CleanerExtension, moving: Bool = false) async throws -> String {
+        _ = NSApplication.shared
+        let panel = LauncherPanel(config: .standard)
+        self.panel = panel
+        defer { self.panel = nil; panel.dismiss(restoreFocus: false) }
+        delay = 40_000
+        try #require(ext.commands.first).run()
+        panel.preview(try #require(mode))
+        var theirs: String?
+        for _ in 0..<300 {
+            let title = panel.results[panel.selected].title
+            if let theirs { #expect(title == theirs) } else {
+                #expect(panel.selected == 0 && title != "Trash")
+                if moving, panel.results.count > 2, !panel.results[1].busy {
+                    panel.moveSelection(1)
+                    theirs = panel.results[panel.selected].title
+                }
+            }
+            if !(0..<panel.results.count).contains(where: { panel.results[$0].busy }) { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(!(0..<panel.results.count).contains { panel.results[$0].busy })
+        return panel.results[panel.selected].title
+    }
+
+    @Test func theFirstRowIsHighlightedAfterMeasuring() async throws {
+        try fill()
+        #expect(try await watch(make()) == "App caches")
+    }
+
+    @Test func theRowThatSomeoneMovedToStaysHighlighted() async throws {
+        try fill()
+        _ = try await watch(make(), moving: true)
+    }
+
+    @Test func theTrashIsNeverHighlightedByItself() async throws {
+        for i in 0..<40 { try file(".Trash/\(i)", 900_000) }
+        #expect(try await watch(make("iphone_backups = false")) == "Nothing else to clean up")
+        try file("Library/Logs/Draw/a.log", 40_000)
+        #expect(try await watch(make()) == "Logs")
+    }
+
+    @Test func aWrongSettingStopsEverything() async throws {
+        try fill()
+        let ext = try make()
+        try await open(ext)
+        try press("App caches")
+        try press("Remove 3 things")
+        // Saved wrongly while the question is on screen, and still wrong at the next opening.
+        onDisk = "[extensions.cleaner]\nleave_alone = [\"org.example.draw\"]\n"
+        try press("Remove 3 things")
+        #expect(titles().first == "Nothing can be removed" && titles().contains { $0.hasPrefix("line 2: ") && $0.contains("org.example.draw") })
+        mode?.onClose?()
+        #expect(mode == nil)
+        try #require(ext.commands.first).run()
+        #expect(titles().first == "Nothing can be removed" && titles().count == 2)
+        #expect(has("Library/Caches/us.zoom.xos/data") && has("Library/Caches/org.example.draw/data"))
+        onDisk = "nothing = ["
+        try #require(ext.commands.first).run()
+        #expect(titles().first == "Nothing can be removed")
+        onDisk = nil
+        try await open(ext)
+        #expect(titles().first == "App caches")
+    }
+
+    /// The launcher takes the wrong settings too, so that the list can say what is wrong with them.
+    @Test func wrongSettingsDoNotHideTheCommand() throws {
+        let ext = try make("leave_alone = [\"org.example.draw\"]")
+        try #require(ext.commands.first).run()
+        #expect(titles().first == "Nothing can be removed")
+    }
+
+    @Test func copiesThatShareTheirSpaceSayUpTo() async throws {
+        try file("Library/Caches/us.zoom.xos/data", 900_000)
+        #expect(clonefile(home + "/Library/Caches/us.zoom.xos/data", home + "/copy", 0) == 0)
+        let ext = try make("trash = false\niphone_backups = false")
+        try await open(ext)
+        #expect(label("App caches")?.contains("up to 9") == true)
+        try press("App caches")
+        #expect(label("Remove 1 thing")?.contains("up to 9") == true && label("Zoom")?.contains("up to 9") == true)
+        try press("Remove 1 thing")
+        #expect(titles().first?.hasPrefix("Remove 1 thing, up to 9") == true && label("1 is deleted for good")?.contains("up to 9") == true)
+        try press("Remove 1 thing")
+        try await wait { !rows().contains(where: \.busy) }
+        #expect(titles().first?.hasPrefix("Freed up to 9") == true)
+    }
+
     @Test func theListSaysWhatIsInUse() async throws {
         try fill()
         running = [.init(id: "org.mozilla.firefox", name: "Firefox")]
         let ext = try make()
         try await open(ext)
         #expect(label("App caches") == "Apps make them again · 1.2 MB, 504 KB in use")
+    }
+
+    @Test func theResultNeverStartsWithTheTrash() async throws {
+        try fill()
+        try file(".Trash/Draw/x", 10)
+        let ext = try make()
+        try await open(ext)
+        try press("Logs")
+        try press("Remove 1 thing")
+        try press("Remove 1 thing")
+        try await wait { !rows().contains(where: \.busy) }
+        #expect(titles().prefix(2) == ["Moved 1 thing to the Trash", "41 KB is in the Trash"])
+        try press("What was removed")
+        #expect(titles().first == "~/Library/Logs/Draw" && rows().first?.kind?.label.contains("as “Draw 2”") == true)
     }
 
     @Test func nothingIsChosenAmongDownloads() async throws {
@@ -294,6 +411,7 @@ import Testing
         try file("Code/website/node_modules/x", 800_000, daysOld: 300)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300 * 86_400)], ofItemAtPath: home + "/Code/website/node_modules")
         try file("Library/Application Support/org.gone.tool/x", 90_000)
+        #expect(clonefile(home + "/Library/Caches/us.zoom.xos/data", home + "/copy", 0) == 0)
         running = [.init(id: "org.mozilla.firefox", name: "Firefox")]
         delay = 30_000
         let ext = try make()
@@ -319,5 +437,9 @@ import Testing
         try draw("8-result")
         try press("What was removed")
         try draw("9-log")
+        ext.panelDidClose()
+        onDisk = "[extensions.cleaner]\nleave_alone = [\"Library/Caches/Homebrew\"]\n"
+        try #require(ext.commands.first).run()
+        try draw("10-wrong-setting")
     }
 }

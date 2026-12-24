@@ -60,7 +60,12 @@ public enum Cleaner {
         public var user: @Sendable (_ path: String, _ names: [String]) -> String? = { CleanerUse.user(of: $0, named: $1) }
         /// Whether macOS lets Thyra look without asking anybody.
         public var mayRead: @Sendable (Protected) -> Bool = { CleanerUse.mayRead($0) }
-        public var trash: @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+        /// Moves something to the Trash and says where it lies there.
+        public var trash: @Sendable (URL) throws -> URL? = {
+            var now: NSURL?
+            try FileManager.default.trashItem(at: $0, resultingItemURL: &now)
+            return now as URL?
+        }
         public var run: @Sendable (CleanerTools.Call, CleanerStop) -> (ok: Bool, output: String) = { CleanerTools.run($0, stop: $1) }
         /// Tools are only taken from here, not from the PATH.
         public var toolFolders = ["/opt/homebrew/bin", "/usr/local/bin"]
@@ -88,10 +93,34 @@ public enum Cleaner {
         public init(_ s: ExtensionSettings) throws {
             kinds = try Set(Kind.allCases.filter { try s.bool($0.rawValue) })
             projects = try s.strings("projects").map { ($0 as NSString).expandingTildeInPath }
-            leaveAlone = try s.strings("leave_alone").map { ($0 as NSString).expandingTildeInPath }
+            leaveAlone = try s.strings("leave_alone").map {
+                let path = ($0 as NSString).expandingTildeInPath
+                // This setting only protects, so one that would do nothing is an error.
+                guard path.hasPrefix("/"), !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { throw NoFullPath(entry: $0) }
+                return path
+            }
             days = max(1, try s.int("days"))
-            smallest = Int64(max(0, try s.int("smallest_mb"))) * 1_000_000
-            large = Int64(max(1, try s.int("large_mb"))) * 1_000_000
+            // More than a billion megabytes is no disk's size, and would not fit once it is counted in bytes.
+            smallest = Int64(min(1_000_000_000, max(0, try s.int("smallest_mb")))) * 1_000_000
+            large = Int64(min(1_000_000_000, max(1, try s.int("large_mb")))) * 1_000_000
+        }
+    }
+}
+
+extension Cleaner {
+    struct NoFullPath: Error, CustomStringConvertible {
+        let entry: String
+        var description: String { "“\(entry)” in leave_alone is not a full path" }
+    }
+
+    /// The settings in the text of config.toml.
+    public static func settings(in text: String) throws -> Settings {
+        guard let table = try Config.parse(text).extensions["cleaner"] else { throw ConfigError("'extensions.cleaner' is missing") }
+        do { return try Settings(table) } catch let wrong as NoFullPath {
+            let lines = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            let start = lines.firstIndex { !$0.hasPrefix("#") && $0.contains("leave_alone") } ?? 0
+            let line = lines.indices.dropFirst(start).first { lines[$0].contains("\"\(wrong.entry)\"") || lines[$0].contains("'\(wrong.entry)'") } ?? start
+            throw ConfigError("line \(line + 1): \(wrong)")
         }
     }
 }

@@ -426,7 +426,7 @@ extension Config {
     iphone_backups = true    # only shown
     projects = ["~/Developer", "~/Projects", "~/Code", "~/src", "~/Repos", "~/Opensource", "~/Work"]   # folders in your home folder searched for old builds
     days = 60                # days without a change until a build or a download is old
-    leave_alone = []         # folders that are never cleaned, e.g. ["~/Library/Caches/Homebrew"]
+    leave_alone = []         # full paths that are never cleaned, e.g. ["~/Library/Caches/Homebrew"]; a wrong one stops all cleaning
     smallest_mb = 5          # smaller things are not listed
     large_mb = 500           # downloads of this size are listed whatever they are
 

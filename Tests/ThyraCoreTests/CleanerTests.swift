@@ -29,7 +29,9 @@ final class Notes<T: Sendable>: Sendable {
         let bin = home.at(".Trash"), binned = binned, calls = calls
         world.trash = { url in
             binned.add(url.path)
-            try FileManager.default.moveItem(atPath: url.path, toPath: bin + "/\(UUID().uuidString)")
+            let place = bin + "/" + UUID().uuidString
+            try FileManager.default.moveItem(atPath: url.path, toPath: place)
+            return URL(fileURLWithPath: place)
         }
         world.user = { _, _ in nil }
         world.mayRead = { _ in true }
@@ -58,7 +60,7 @@ final class Notes<T: Sendable>: Sendable {
         #expect(allows("Library/Caches/Google/Chrome", .delete))
         #expect(allows("Library/Caches/org.unknown.app", .trash))
         #expect(allows("Library/Logs/Draw", .trash))
-        #expect(allows("Library/Caches/Homebrew", .tool("brew")))
+        #expect(allows("Library/Caches/Homebrew", .delete) && !allows("Library/Caches/Homebrew", .trash))
         #expect(allows("Code/app/node_modules", .trash))
         #expect(allows("Downloads/old.dmg", .trash))
         // An unknown cache only goes to the Trash.
@@ -123,6 +125,28 @@ final class Notes<T: Sendable>: Sendable {
         #expect(allows("Library/Caches/us.zoom.xos", .delete))
     }
 
+    @Test func aFolderToLeaveAloneThatIsNoFullPathIsAnError() throws {
+        func read(_ entry: String) throws -> Cleaner.Settings {
+            try Cleaner.settings(in: "live_reload = true\n\n[extensions.cleaner]\nleave_alone = [\n  \"/a\",\n  \"\(entry)\",\n]\n")
+        }
+        for entry in ["Library/Caches/org.a.b", "$HOME/Library/Caches/org.a.b", "org.a.b", "", "~/a/../b", "/a/./b"] {
+            let said = #expect(throws: ConfigError.self, "\(entry)") { try read(entry) }?.description ?? ""
+            #expect(said.hasPrefix("line 6: ") && said.contains("“\(entry)”"), "\(said)")
+        }
+        #expect(try read("~/Downloads").leaveAlone == ["/a", NSHomeDirectory() + "/Downloads"])
+    }
+
+    @Test mutating func leavingTheWholeDiskAloneLeavesEverythingAlone() {
+        settings.leaveAlone = ["/"]
+        #expect(!allows("Library/Caches/us.zoom.xos", .delete))
+    }
+
+    @Test func absurdSizesDoNoHarm() throws {
+        let made = try Cleaner.settings(in: "[extensions.cleaner]\nsmallest_mb = \(Int.max)\nlarge_mb = \(Int.max)\ndays = \(Int.max)\n")
+        #expect(made.smallest > 1_000_000_000_000 && made.large > 1_000_000_000_000)
+        #expect(try Cleaner.settings(in: "[extensions.cleaner]\nsmallest_mb = -5\nlarge_mb = -5\ndays = -5\n").days == 1)
+    }
+
     // MARK: Finding
 
     @Test func appCaches() throws {
@@ -164,8 +188,10 @@ final class Notes<T: Sendable>: Sendable {
         try home.file("Library/Caches/com.spotify.client/Default/Login Data", 90_000)
         world.installed.append(.init(id: "com.spotify.client", name: "Spotify"))
         let items = scan(.apps)
-        #expect(items.map(\.id) == ["Library/Caches/com.spotify.client/Data"] && items.first?.title == "Spotify" && items.first?.way == .delete)
-        #expect(!allows("Library/Caches/com.spotify.client", .trash) && !allows("Library/Caches/com.spotify.client", .delete))
+        #expect(items.map(\.id) == ["Library/Caches/com.spotify.client/Data"] && items.first?.title == "Spotify" && items.first?.way == .trash)
+        // Nobody is sure whether downloaded songs lie there too.
+        #expect(items.first?.chosen == false && items.first?.note == "may hold downloaded songs")
+        #expect(!allows("Library/Caches/com.spotify.client/Data", .delete) && !allows("Library/Caches/com.spotify.client", .trash) && !allows("Library/Caches/com.spotify.client", .delete))
         world.running = { [.init(id: "com.spotify.client", name: "Spotify")] }
         #expect(try clean(items).first?.left == "Quit Spotify first")
         world.running = { [] }
@@ -242,6 +268,18 @@ final class Notes<T: Sendable>: Sendable {
         #expect(!home.has("Library/Logs/one.log") && home.has("Library/Logs/Kalon/a.log"))
     }
 
+    @Test func theFoldersInsideALogComeBackToo() throws {
+        try home.file("Library/Logs/Tool/server/deep/out.log", 20_000)
+        try home.folder("Library/Logs/Tool/empty")
+        try home.link("Library/Logs/Tool/link", to: home.at("Code"))
+        chmod(home.at("Library/Logs/Tool/server"), 0o750)
+        #expect(try clean(scan(.logs)).first?.left == nil)
+        #expect(home.has("Library/Logs/Tool/server/deep") && home.has("Library/Logs/Tool/empty"))
+        #expect(!home.has("Library/Logs/Tool/server/deep/out.log") && !home.has("Library/Logs/Tool/link"))
+        var st = stat()
+        #expect(lstat(home.at("Library/Logs/Tool/server"), &st) == 0 && st.st_mode & 0o777 == 0o750)
+    }
+
     @Test func buildFoldersNeedAProject() throws {
         func project(_ name: String, _ folder: String, _ marker: String?, days: Double) throws {
             try home.file("Code/\(name)/\(folder)/deep/x", 20_000, daysOld: days)
@@ -283,6 +321,32 @@ final class Notes<T: Sendable>: Sendable {
         #expect(try clean(items).first?.left == "In use by zsh" && home.has("Code/a/target/x"))
     }
 
+    /// One package of a project may be old while the project is in daily use.
+    @Test mutating func anOldPartOfAProjectInUseStays() throws {
+        for name in ["Code/big", "Code/quiet"] {
+            try home.file(name + "/package.json", daysOld: 200)
+            try home.file(name + "/packages/a/package.json", daysOld: 200)
+            try home.file(name + "/packages/a/node_modules/x", 20_000, daysOld: 200)
+            try home.age(name + "/packages/a/node_modules", 200)
+        }
+        try home.file("Code/big/src/today")
+        let items = scan(.builds)
+        #expect(items.map(\.id) == ["Code/quiet/packages/a/node_modules"] && items.first?.held == nil)
+        let quiet = home.at("Code/quiet")
+        world.user = { path, _ in path == quiet ? "zsh" : nil }
+        #expect(scan(.builds).first?.held == "In use by zsh")
+        #expect(try clean(items).first?.left == "In use by zsh" && home.has("Code/quiet/packages/a/node_modules/x"))
+    }
+
+    @Test mutating func projectFoldersInsideEachOtherCountOnce() throws {
+        try home.file("Code/g/a/package.json", daysOld: 200)
+        try home.file("Code/g/a/node_modules/x", 20_000, daysOld: 200)
+        try home.age("Code/g/a/node_modules", 200)
+        try home.link("Other", to: home.at("Code"))
+        settings.projects = [home.at("Code/g"), home.at("Code"), home.at("Other"), home.at("code"), home.at("Code/g/a")]
+        #expect(scan(.builds).map(\.id) == ["Code/g/a/node_modules"])
+    }
+
     @Test func aBuildFolderThatLostItsProjectStays() throws {
         try home.file("Code/a/target/x", 20_000, daysOld: 200)
         try home.file("Code/a/Cargo.toml", daysOld: 200)
@@ -308,6 +372,15 @@ final class Notes<T: Sendable>: Sendable {
         #expect(items.map(\.note) == ["installer, 90 days old", "large file, 90 days old", "installer, 90 days old"])
     }
 
+    /// A file keeps its own dates when it is moved or unpacked.
+    @Test func anOldFileThatJustCameIsNew() throws {
+        try home.file("Downloads/old.iso", 20_000, daysOld: 900)
+        try home.arrive("Downloads/old.iso", 1)
+        #expect(scan(.downloads).isEmpty)
+        try home.arrive("Downloads/old.iso", 70)
+        #expect(scan(.downloads).map(\.note) == ["installer, 70 days old"])
+    }
+
     @Test mutating func whatPeopleMissGoesToTheTrash() throws {
         try home.file("Downloads/old.dmg", 20_000, daysOld: 90)
         let items = scan(.downloads)
@@ -315,7 +388,7 @@ final class Notes<T: Sendable>: Sendable {
         let done = try clean(items)
         #expect(done.first?.left != nil && done.first?.trashed == 0)
         #expect(home.has("Downloads/old.dmg"))   // never deleted instead
-        world.trash = { _ in }                   // says yes and does nothing
+        world.trash = { _ in nil }                   // says yes and does nothing
         #expect(try clean(items).first?.left == "it is still there")
     }
 
@@ -362,7 +435,7 @@ final class Notes<T: Sendable>: Sendable {
     }
 
     @Test func toolsGetOnlyOurFolder() throws {
-        for name in ["brew", "npm", "pnpm", "bun", "pip3", "uv", "go"] { try tool(name) }
+        for name in ["npm", "pnpm", "bun", "pip3", "uv", "go"] { try tool(name) }
         let folders = ["Library/Caches/Homebrew", ".npm/_cacache", "Library/pnpm/store", ".bun/install/cache", "Library/Caches/pip", ".cache/uv",
                        "Library/Caches/go-build", "go/pkg/mod", ".cargo/registry/cache", ".gradle/caches", "Library/Developer/Xcode/DerivedData"]
         for folder in folders { try home.file(folder + "/x", 20_000) }
@@ -372,7 +445,7 @@ final class Notes<T: Sendable>: Sendable {
         #expect(Set(items.map(\.id)) == Set(folders))
         #expect(items.allSatisfy { $0.chosen })
         _ = try clean(items)
-        #expect(calls.all.count == 8)
+        #expect(calls.all.count == 7)
         for call in calls.all {
             #expect(call.program.hasPrefix(home.at("bin/")))
             // Every path that a tool is given is one of the folders of the list, or npm's folder around it.
@@ -381,11 +454,54 @@ final class Notes<T: Sendable>: Sendable {
             }
             #expect(call.environment["HOME"] == home.path)
         }
-        let brew = try #require(calls.all.first { $0.program.hasSuffix("brew") })
-        #expect(brew.arguments == ["cleanup", "--prune=all", "-s"] && brew.environment["HOMEBREW_NO_AUTOREMOVE"] == "1")
         // Without a command of its own, the folder is deleted; nothing beside it.
         #expect(!home.has(".cargo/registry/cache") && !home.has(".gradle/caches") && home.has(".cargo/credentials.toml") && home.has(".npm/_logs/x"))
         #expect(binned.all.isEmpty)
+    }
+
+    /// Homebrew's own clean-up also removes replaced versions, so it is a line of its own that nobody chose for you.
+    @Test mutating func replacedVersionsOfHomebrewAreALineOfTheirOwn() throws {
+        try tool("brew")
+        try home.file("Library/Caches/Homebrew/x", 20_000)
+        try home.file("Cellar/one/1.0/x", 50_000)
+        try home.file("Cellar/one/1.1/x", 60_000)
+        try home.file("Cellar/two/2.0/x", 70_000)
+        let items = scan(.developer)
+        #expect(items.map(\.title) == ["Homebrew, replaced versions", "Homebrew downloads"])
+        let downloads = try #require(items.last), versions = try #require(items.first)
+        #expect(downloads.chosen && downloads.way == .delete && !versions.chosen)
+        #expect(versions.size.bytes >= 60_000 && versions.size.bytes < 80_000 && versions.size.shares)   // the most that can go
+        let old = home.at("Cellar/one/1.0")
+        world.run = { [calls] call, _ in calls.add(call); try? FileManager.default.removeItem(atPath: old); return (true, "") }
+        let done = try #require(try clean([versions]).first)
+        #expect(done.left == nil && done.freed >= 50_000 && done.freed < 60_000)
+        #expect(calls.all.map(\.arguments) == [["cleanup"]] && calls.all.first?.environment["HOMEBREW_NO_AUTOREMOVE"] == "1")
+        #expect(home.has("Library/Caches/Homebrew/x"))
+        // Its folders can be left alone like all others.
+        try home.file("Cellar/one/1.0/x", 50_000)
+        for path in ["Cellar/one", "Cellar", "Library/Caches/Homebrew", "Library/Logs/Homebrew"] {
+            settings.leaveAlone = [home.at(path)]
+            #expect(!scan(.developer).contains { $0.title.contains("versions") }, "\(path)")
+            #expect(try clean([versions]).first?.left == "your settings leave it alone", "\(path)")
+        }
+        #expect(calls.all.count == 1)
+    }
+
+    @Test mutating func aRunningHomebrewIsLeftAlone() throws {
+        try tool("brew")
+        try home.file("Library/Caches/Homebrew/x", 20_000)
+        try home.file("Cellar/one/1.0/x", 50_000)
+        try home.file("Cellar/one/1.1/x", 60_000)
+        let items = scan(.developer)
+        #expect(items.count == 2 && items.allSatisfy { $0.held == nil })
+        // By its name, or because something holds one of its locks.
+        let locks = home.at("var/homebrew/locks")
+        for user in [{ @Sendable (_: String, names: [String]) in names.contains("brew") ? "brew" : nil }, { path, _ in path == locks ? "ruby" : nil }] {
+            world.user = user
+            #expect(scan(.developer).allSatisfy { $0.held?.hasPrefix("In use by") == true && !$0.chosen })
+            #expect(try clean(items).allSatisfy { $0.left?.hasPrefix("In use by") == true })
+        }
+        #expect(calls.all.isEmpty && home.has("Library/Caches/Homebrew/x"))
     }
 
     @Test func toolsThatAreGone() throws {
@@ -446,10 +562,22 @@ final class Notes<T: Sendable>: Sendable {
         _ = try clean(scan(.apps) + scan(.downloads))
         let lines = log().split(separator: "\n").map(String.init)
         #expect(lines.count == 4)
-        #expect(lines[0].contains("deleting") && lines[0].contains("~/Library/Caches/us.zoom.xos"))
+        #expect(lines[0].contains("deleting") && lines[0].contains(home.at("Library/Caches/us.zoom.xos")))
         #expect(lines[1].contains("deleted") && lines[3].contains("in the Trash") && lines[3].contains("two\\nlines.dmg"))
         var st = stat()
         #expect(lstat(world.log.path, &st) == 0 && st.st_mode & 0o077 == 0)   // for the owner's eyes only
+    }
+
+    /// Ten folders called node_modules in the Trash: the log says which is which.
+    @Test func theLogNamesTheNewPlaceInTheTrash() throws {
+        for name in ["Library/Logs/a/x", "Library/Caches/org.example.draw/x"] { try home.file(name, 20_000) }
+        let done = try clean(scan(.logs) + scan(.apps)), lines = log().split(separator: "\n").map(String.init)
+        #expect(done.count == 2)
+        for path in ["Library/Logs/a", "Library/Caches/org.example.draw"] {
+            let line = try #require(lines.first { $0.contains("now in the Trash") && $0.contains(home.at(path)) })
+            let place = try #require(line.split(separator: "\t").last.map(String.init))
+            #expect(place.hasPrefix(home.at(".Trash/")) && FileManager.default.fileExists(atPath: place + "/x"))
+        }
     }
 
     @Test func stoppedBeforeItStarts() throws {

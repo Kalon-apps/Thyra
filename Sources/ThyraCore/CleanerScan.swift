@@ -13,7 +13,7 @@ extension Cleaner {
                 || CleanerTools.all.contains(where: { $0.parts == parts }), let size = try? CleanerFiles.measure(home: world.home, parts, watch: kind == .apps, stop: stop),
                   size.bytes >= settings.smallest || size.unreadable, size.precious == nil, var item = make(size),
                   item.way == .shown || refusal(parts, item.way, settings, home: world.home) == nil else { return }
-            item.held = trouble(size) ?? (item.way == .shown ? nil : held(item, world))
+            item.held = trouble(size) ?? (item.way == .shown ? nil : held(item, world, settings))
             if item.held != nil { item.chosen = false }
             found(item)
         }
@@ -31,7 +31,10 @@ extension Cleaner {
                     let way: Way = refusal(parts, .delete, settings, home: world.home) == nil ? .delete : .trash
                     add(parts) { size in
                         let title = apps(of: name, among: world.installed).first?.name ?? name
-                        return Item(kind: kind, parts: parts, title: title, note: title == name ? "" : name, way: size.holdsApp ? .trash : way, chosen: true, size: size)
+                        // Nobody is sure where Spotify keeps the songs that someone downloaded.
+                        let songs = parts == spotify
+                        return Item(kind: kind, parts: parts, title: title, note: songs ? "may hold downloaded songs" : title == name ? "" : name,
+                                    way: size.holdsApp ? .trash : way, chosen: !songs, size: size)
                     }
                 }
             } catch { return isKept(error) ? ["Caches"] : [] }
@@ -40,6 +43,14 @@ extension Cleaner {
             for tool in CleanerTools.all {
                 let way: Way = CleanerTools.call(tool, world) != nil ? .tool(tool.id) : tool.toTrash ? .trash : .delete
                 add(tool.parts) { Item(kind: kind, parts: tool.parts, title: tool.title, note: tool.note, way: way, chosen: !tool.toTrash, size: $0) }
+            }
+            if !stop.isAsked, let old = CleanerTools.replacedVersions(world, settings, stop), old.atMost >= settings.smallest, old.atMost > 0 {
+                var size = CleanerFiles.Measure()
+                size.bytes = old.atMost
+                size.shares = true
+                var item = Item(kind: kind, parts: [], title: "Homebrew, replaced versions", note: "for good", way: .tool(CleanerTools.versions), chosen: false, size: size)
+                item.held = held(item, world, settings)
+                found(item)
             }
             if !stop.isAsked, let bytes = dockerCache(world, stop), bytes >= settings.smallest, bytes > 0 {
                 var size = CleanerFiles.Measure()
@@ -77,7 +88,9 @@ extension Cleaner {
                 for entry in try list(downloads) where isFile(entry.info) && entry.info.st_flags & UInt32(SF_DATALESS) == 0 {
                     let ending = (entry.name as NSString).pathExtension.lowercased()
                     let isInstaller = ["dmg", "pkg", "mpkg", "xip", "iso"].contains(ending)
-                    let days = days(since: Int64(max(entry.info.st_mtimespec.tv_sec, entry.info.st_birthtimespec.tv_sec)), world)
+                    let dates = Int64(max(entry.info.st_mtimespec.tv_sec, entry.info.st_birthtimespec.tv_sec))
+                    // A film from last year that came yesterday is new here.
+                    let days = days(since: max(dates, CleanerFiles.arrived(home: world.home, downloads + [entry.name]) ?? dates), world)
                     guard days >= settings.days, !["crdownload", "download", "part"].contains(ending) else { continue }
                     add(downloads + [entry.name]) { size in
                         guard isInstaller || size.bytes >= settings.large else { return nil }
@@ -119,13 +132,14 @@ extension Cleaner {
     private static func isFile(_ st: stat) -> Bool { st.st_mode & S_IFMT == S_IFREG }
     private static func days(since seconds: Int64, _ world: World) -> Int { Int((world.now().timeIntervalSince1970 - Double(seconds)) / 86_400) }
 
-    /// Finds the build folders below a project folder, each with the time its project was last worked on.
+    /// Finds the build folders below a project folder, each with the time its whole project was last worked on.
     private static func findBuilds(in root: [String], _ world: World, _ stop: CleanerStop, found: ([String], Int64) -> Void) {
-        /// Returns the newest change of a file below this folder, build folders not counted.
-        func walk(_ parts: [String]) -> Int64 {
+        var waiting: [(parts: [String], touched: Int64)] = []
+        /// Returns the newest change of a file below this folder; of build folders only their own date counts.
+        func walk(_ parts: [String], inProject: Bool) -> Int64 {
             guard !stop.isAsked, parts.count < 60, let entries = try? CleanerFiles.list(home: world.home, parts) else { return 0 }
             var newest: Int64 = 0
-            let files = Set(entries.lazy.filter { isFile($0.info) }.map(\.name))
+            let files = Set(entries.lazy.filter { isFile($0.info) }.map(\.name)), isProject = entries.contains { projectMarks.contains($0.name) }
             for (name, info) in entries {
                 if isFile(info) { newest = max(newest, Int64(info.st_mtimespec.tv_sec)) }
                 guard isFolder(info) else { continue }
@@ -134,14 +148,20 @@ extension Cleaner {
                     for (name, info) in (try? CleanerFiles.list(home: world.home, parts + [name])) ?? [] where ["HEAD", "index"].contains(name) {
                         newest = max(newest, Int64(info.st_mtimespec.tv_sec))
                     }
-                } else if !skips(name) { newest = max(newest, walk(parts + [name])) }
+                } else if !skips(name) { newest = max(newest, walk(parts + [name], inProject: inProject || isProject)) }
             }
             for (name, info) in entries where isFolder(info) {
-                if let marker = builds[name], files.contains(marker) { found(parts + [name], max(newest, Int64(info.st_mtimespec.tv_sec))) }
+                if let marker = builds[name], files.contains(marker) { waiting.append((parts + [name], Int64(info.st_mtimespec.tv_sec))) }
+            }
+            if isProject, !inProject {
+                // This is the whole project, so now it is known when someone last worked on any part of it.
+                for build in waiting { newest = max(newest, build.touched) }
+                for build in waiting { found(build.parts, newest) }
+                waiting = []
             }
             return newest
         }
-        _ = walk(root)
+        _ = walk(root, inProject: false)
     }
 
     // MARK: Docker

@@ -36,6 +36,14 @@ final class FakeHome {
     func age(_ name: String, _ days: Double) throws {
         let date = Date(timeIntervalSinceNow: -days * 86_400)
         try fm.setAttributes([.modificationDate: date, .creationDate: date], ofItemAtPath: at(name))
+        try arrive(name, days)
+    }
+    /// When something came to its folder, which macOS keeps apart from the file's own dates.
+    func arrive(_ name: String, _ days: Double) throws {
+        var wanted = attrlist(), time = timespec(tv_sec: Int(Date().timeIntervalSince1970 - days * 86_400), tv_nsec: 0)
+        wanted.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        wanted.commonattr = attrgroup_t(ATTR_CMN_ADDEDTIME)
+        try #require(setattrlist(at(name), &wanted, &time, MemoryLayout<timespec>.size, 0) == 0)
     }
     func folder(_ name: String) throws { try fm.createDirectory(atPath: at(name), withIntermediateDirectories: true) }
     func link(_ name: String, to target: String) throws { try fm.createSymbolicLink(atPath: at(name), withDestinationPath: target) }
@@ -205,6 +213,73 @@ final class FakeHome {
         #expect(CleanerUse.user(of: home.at("c/app")) == "sleep")
         #expect(CleanerUse.user(of: home.at("c/ap")) == nil)
         #expect(CleanerUse.user(of: home.at("other"), named: ["sleep"]) == "sleep")
+    }
+
+    /// Starts a copy of a small program of macOS from inside the made-up home, working in "/".
+    private func start(_ name: String, _ arguments: [String]) throws -> Process {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: home.at(name))
+        p.arguments = arguments
+        p.currentDirectoryURL = URL(fileURLWithPath: "/")
+        p.standardInput = FileHandle.nullDevice
+        try p.run()
+        // A script is only itself once macOS has started its shell with it.
+        for _ in 0..<500 where CleanerUse.arguments(of: p.processIdentifier)?.dropFirst().contains(where: { $0.hasSuffix("/" + name) }) != true { usleep(10_000) }
+        return p
+    }
+    private func script(_ name: String) throws {
+        try home.file(name, 1)
+        try "#!/bin/bash\nfor i in {1..200}; do sleep 0.1; done\n".write(toFile: home.at(name), atomically: true, encoding: .utf8)
+        chmod(home.at(name), 0o755)
+    }
+
+    @Test func aProgramThatRunsFromAFolderUsesIt() throws {
+        try script("c/target/release/daemon")
+        try script("c/My.app/Contents/MacOS/tool")
+        let daemon = try start("c/target/release/daemon", [])
+        defer { daemon.terminate(); daemon.waitUntilExit() }
+        #expect(CleanerUse.user(of: home.at("c/target")) != nil)
+        #expect(CleanerUse.user(of: home.at("c/targe")) == nil)
+        // The program itself, not a script: the one that runs these tests, which works elsewhere.
+        var path = [CChar](repeating: 0, count: 4096)
+        #expect(proc_pidpath(getpid(), &path, 4096) > 0)
+        #expect(CleanerUse.user(of: (String(cString: path) as NSString).deletingLastPathComponent) != nil)
+    }
+
+    /// The way to a script can lead over a link; the folder is the same.
+    @Test func aScriptStartedThroughALinkUsesItsFolder() throws {
+        try script("c/target/daemon")
+        try home.link("way", to: home.at("c"))
+        // It has nothing open there and works elsewhere: only its arguments tell.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["-c", "for i in {1..200}; do sleep 0.1; done", home.at("way/target/daemon")]
+        p.currentDirectoryURL = URL(fileURLWithPath: "/")
+        p.standardInput = FileHandle.nullDevice
+        try p.run()
+        defer { p.terminate(); p.waitUntilExit() }
+        usleep(300_000)
+        #expect(CleanerUse.arguments(of: p.processIdentifier)?.last == home.at("way/target/daemon"))
+        #expect(CleanerUse.user(of: home.at("c/target")) != nil)
+        #expect(CleanerUse.user(of: home.at("c/other")) == nil)
+    }
+
+    @Test func aToolThatIsAScriptIsFound() throws {
+        try script("bin/brew")
+        #expect(CleanerUse.user(of: home.at("other"), named: ["brew-of-this-test", "brew"]) == nil)
+        let brew = try start("bin/brew", ["upgrade"])
+        defer { brew.terminate(); brew.waitUntilExit() }
+        #expect(CleanerUse.user(of: home.at("other"), named: ["brew"]) == "brew")
+        #expect(CleanerUse.user(of: home.at("other"), named: ["upgrade-of-this-test"]) == nil)
+        // A script that can't be read could be the one: that counts as in use.
+        #expect(CleanerUse.user(of: home.at("other"), named: ["npm"], arguments: { $0 == brew.processIdentifier ? nil : [] }) == "a script, maybe npm")
+    }
+
+    @Test func copiesThatShareTheirSpaceAreMarked() throws {
+        try home.file("c/a", 50_000)
+        #expect(try !measure(["c"]).shares)
+        #expect(clonefile(home.at("c/a"), home.at("copy"), 0) == 0)
+        #expect(try measure(["c"]).shares && measure(["copy"]).shares)
     }
 
     /// Opening a folder that is only in iCloud makes macOS load it. The mark itself can't be made in a test.

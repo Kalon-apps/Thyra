@@ -17,6 +17,8 @@ public enum CleanerFiles {
         public var otherDisk = false, online = false, unreadable = false
         /// Only looked for with `watch`: an app, and the first thing that no cache should hold.
         public var holdsApp = false
+        /// Holds copies that share their space with others, so that less may come back than `bytes`.
+        public var shares = false
         public var precious: String?
         public init() {}
     }
@@ -71,7 +73,8 @@ public enum CleanerFiles {
     // MARK: Opening
 
     /// The folder that holds the last of the parts, opened without following a link, and what is known of the last part.
-    static func open<T>(home: String, _ parts: [String], _ body: (_ folder: Int32, _ name: String, _ found: stat) throws -> T) throws -> T {
+    /// With `missing` the last part need not be there.
+    static func open<T>(home: String, _ parts: [String], missing: Bool = false, _ body: (_ folder: Int32, _ name: String, _ found: stat) throws -> T) throws -> T {
         guard let last = parts.last, parts.allSatisfy(isPlain) else { throw Trouble.other("not a plain name") }
         var folder = Darwin.open(home, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard folder >= 0 else { throw Trouble(errno) }
@@ -85,8 +88,11 @@ public enum CleanerFiles {
             folder = next
         }
         var found = stat()
-        guard fstatat(folder, last, &found, AT_SYMLINK_NOFOLLOW) == 0 else { throw Trouble(errno) }
-        guard found.st_dev == top.st_dev else { throw Trouble.otherDisk }
+        if fstatat(folder, last, &found, AT_SYMLINK_NOFOLLOW) != 0 {
+            guard missing, errno == ENOENT else { throw Trouble(errno) }
+        } else {
+            guard found.st_dev == top.st_dev else { throw Trouble.otherDisk }
+        }
         return try body(folder, last, found)
     }
 
@@ -99,6 +105,49 @@ public enum CleanerFiles {
         var now = stat()
         guard fstat(next, &now) == 0, now.st_dev == device else { close(next); throw Trouble.otherDisk }
         return next
+    }
+
+    static func exists(home: String, _ parts: [String]) -> Bool { (try? open(home: home, parts) { _, _, _ in true }) ?? false }
+
+    /// The folders in a folder, itself first, with their permissions; a thousand at most.
+    static func folders(home: String, _ parts: [String]) -> [(parts: [String], mode: mode_t)] {
+        guard let top = try? open(home: home, parts, { _, _, found in found }), mayEnter(top) else { return [] }
+        var out = [(parts: parts, mode: top.st_mode & 0o777)], at = 0
+        while at < out.count, out.count < 1000 {
+            let here = out[at].parts
+            out += ((try? list(home: home, here)) ?? []).filter { mayEnter($0.info) && here.count - parts.count < deepest }.map { (here + [$0.name], $0.info.st_mode & 0o777) }
+            at += 1
+        }
+        return out
+    }
+
+    /// Makes an empty folder where none is; false when it can't.
+    @discardableResult static func makeFolder(home: String, _ parts: [String], mode: mode_t) -> Bool {
+        (try? open(home: home, parts, missing: true) { folder, name, _ in mkdirat(folder, name, 0o700) == 0 && fchmodat(folder, name, mode, AT_SYMLINK_NOFOLLOW) == 0 }) ?? false
+    }
+
+    /// When something came to the folder it is in, in seconds. Its own dates can be much older. nil when macOS does not know.
+    static func arrived(home: String, _ parts: [String]) -> Int64? {
+        try? open(home: home, parts) { folder, name, _ in
+            var wanted = attrlist()
+            wanted.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+            wanted.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_ADDEDTIME)
+            var bytes = [UInt8](repeating: 0, count: 64)
+            guard getattrlistat(folder, name, &wanted, &bytes, bytes.count, UInt(FSOPT_NOFOLLOW)) == 0 else { throw Trouble(errno) }
+            return try bytes.withUnsafeBytes {
+                guard $0.loadUnaligned(fromByteOffset: 4, as: attribute_set_t.self).commonattr & attrgroup_t(ATTR_CMN_ADDEDTIME) != 0 else { throw Trouble.gone }
+                return Int64($0.loadUnaligned(fromByteOffset: 4 + MemoryLayout<attribute_set_t>.size, as: timespec.self).tv_sec)
+            }
+        }
+    }
+
+    /// Whether a file may share its space with a copy of it elsewhere, which macOS makes without copying anything.
+    private static func shares(_ folder: Int32, _ name: String) -> Bool {
+        var wanted = attrlist(), bytes = [UInt8](repeating: 0, count: 32)
+        wanted.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        wanted.forkattr = attrgroup_t(ATTR_CMNEXT_EXT_FLAGS)
+        guard getattrlistat(folder, name, &wanted, &bytes, bytes.count, UInt(FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED)) == 0 else { return false }
+        return bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt64.self) } & UInt64(EF_MAY_SHARE_BLOCKS) != 0
     }
 
     /// What is directly in a folder.
@@ -140,17 +189,18 @@ public enum CleanerFiles {
 
     /// Everything directly in an open folder, with what `add` needs of it. macOS hands over many entries at once, which
     /// is several times quicker than asking for each. Returns false when the folder could not be read to its end.
-    private static func eachEntry(of folder: Int32, _ body: (UnsafePointer<CChar>, stat) -> Bool) -> Bool {
+    private static func eachEntry(of folder: Int32, _ body: (UnsafePointer<CChar>, stat, _ shares: Bool) -> Bool) -> Bool {
         var wanted = attrlist()
         wanted.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
         wanted.commonattr = ATTR_CMN_RETURNED_ATTRS | attrgroup_t(bitPattern: ATTR_CMN_NAME | ATTR_CMN_DEVID | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_CHGTIME
             | ATTR_CMN_FLAGS | ATTR_CMN_FILEID | ATTR_CMN_ERROR)
         wanted.fileattr = attrgroup_t(bitPattern: ATTR_FILE_LINKCOUNT | ATTR_FILE_ALLOCSIZE)
+        wanted.forkattr = attrgroup_t(ATTR_CMNEXT_EXT_FLAGS)
         let size = 64 * 1024
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 8)
         defer { buffer.deallocate() }
         while true {
-            let count = getattrlistbulk(folder, &wanted, buffer, size, 0)
+            let count = getattrlistbulk(folder, &wanted, buffer, size, UInt64(FSOPT_ATTR_CMN_EXTENDED))
             guard count > 0 else { return count == 0 }
             var entry = UnsafeRawPointer(buffer)
             for _ in 0..<count {
@@ -173,8 +223,9 @@ public enum CleanerFiles {
                 if common(ATTR_CMN_FILEID) { st.st_ino = take(UInt64.self) }
                 if has.fileattr & attrgroup_t(bitPattern: ATTR_FILE_LINKCOUNT) != 0 { st.st_nlink = UInt16(clamping: take(UInt32.self)) }
                 if has.fileattr & attrgroup_t(bitPattern: ATTR_FILE_ALLOCSIZE) != 0 { st.st_blocks = take(Int64.self) / 512 }
+                let shares = has.forkattr & attrgroup_t(ATTR_CMNEXT_EXT_FLAGS) != 0 && take(UInt64.self) & UInt64(EF_MAY_SHARE_BLOCKS) != 0
                 let text = (nameAt + Int(name.attr_dataoffset)).assumingMemoryBound(to: CChar.self)
-                guard body(text, st) else { return true }
+                guard body(text, st, shares) else { return true }
                 entry += Int(entry.loadUnaligned(as: UInt32.self))
             }
         }
@@ -211,10 +262,11 @@ public enum CleanerFiles {
                 defer { close(inside) }
                 var here = stat()
                 guard fstat(inside, &here) == 0, here.st_dev == found.st_dev else { out.otherDisk = true; return }
-                let whole = eachEntry(of: inside) { next, st in
+                let whole = eachEntry(of: inside) { next, st, shares in
                     if watch { inspect(String(cString: next).lowercased(), isFolder: st.st_mode & S_IFMT == S_IFDIR) }
                     guard st.st_dev == found.st_dev else { out.otherDisk = true; return !stop.isAsked }
                     add(st)
+                    if shares { out.shares = true }
                     if mayEnter(st) { look(inside, next, depth: depth + 1) }
                     return !stop.isAsked
                 }
@@ -225,6 +277,7 @@ public enum CleanerFiles {
                 if out.precious == nil, preciousNames.contains(name) || preciousEndings.contains(where: name.hasSuffix) { out.precious = name }
             }
             add(found)
+            if !out.isFolder { out.shares = shares(folder, name) }
             if mayEnter(found) { look(folder, name, depth: 0) }
             if stop.isAsked { throw CancellationError() }
             for file in shared.values where file.seen >= file.links { out.bytes += file.bytes }

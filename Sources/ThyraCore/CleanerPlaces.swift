@@ -5,7 +5,7 @@ extension Cleaner {
     static let caches = ["Library", "Caches"], logs = ["Library", "Logs"], downloads = ["Downloads"], trash = [".Trash"]
     static let support = ["Library", "Application Support"], backups = ["Library", "Application Support", "MobileSync", "Backup"]
     /// Caches in a folder that must stay: Android Studio keeps work beside Chrome's, and Spotify its sign-in beside its songs.
-    static let inner = [caches + ["Google", "Chrome"], caches + ["com.spotify.client", "Data"]]
+    static let spotify = caches + ["com.spotify.client", "Data"], inner = [caches + ["Google", "Chrome"], spotify]
 
     /// Build folders, each with the file that a project has beside it.
     static let builds = ["node_modules": "package.json", ".build": "Package.swift", "target": "Cargo.toml"]
@@ -32,7 +32,7 @@ extension Cleaner {
     /// Why this can't go in this way; nil when it can.
     static func refusal(_ parts: [String], _ way: Way, _ settings: Settings, home: String) -> String? {
         let no = "it is not on the list of places that can be cleaned"
-        if way == .tool(CleanerTools.docker) { return parts.isEmpty ? nil : no }
+        if way == .tool(CleanerTools.docker) || way == .tool(CleanerTools.versions) { return parts.isEmpty ? nil : no }
         guard !parts.isEmpty, parts.allSatisfy(CleanerFiles.isPlain) else { return no }
         if isLeftAlone(parts, settings, home: home) { return "your settings leave it alone" }
         let folder = Array(parts.dropLast()), name = parts.last!
@@ -44,7 +44,7 @@ extension Cleaner {
             return tool?.id == id && tool?.arguments != nil ? nil : no
         case .delete:
             if let tool { return tool.deletable ? nil : no }
-            return inner.contains(parts) || folder == caches && certain.contains(name.lowercased()) && !stays(name) ? nil : no
+            return inner.contains(parts) && parts != spotify || folder == caches && certain.contains(name.lowercased()) && !stays(name) ? nil : no
         case .trash:
             if let tool { return tool.toTrash ? nil : no }
             if inner.contains(parts) || (folder == caches || folder == logs) && !stays(name) { return nil }
@@ -68,23 +68,44 @@ extension Cleaner {
 
     /// The project folders of the settings, as parts below the home folder. The home folder itself, Library, hidden
     /// folders, downloads and media, and everything outside the home folder are not taken.
+    /// One inside another is part of it.
     static func projectFolders(_ settings: Settings, home: String) -> [[String]] {
-        settings.projects.compactMap { path in
+        let all: [[String]] = settings.projects.compactMap { path in
             guard path.hasPrefix("/"), let real = CleanerFiles.resolved(path), real.hasPrefix(home + "/") else { return nil }
             let parts = real.dropFirst(home.count + 1).split(separator: "/").map(String.init)
             guard let first = parts.first, !parts.contains(where: skips),
                   !["applications", "downloads", "pictures", "movies", "music", "public", "library"].contains(first.lowercased()) else { return nil }
             return parts
         }
+        return all.enumerated().filter { n, mine in
+            !all.enumerated().contains { m, other in
+                let mine = mine.map { $0.lowercased() }, other = other.map { $0.lowercased() }
+                return m != n && mine.starts(with: other) && (mine.count > other.count || m < n)
+            }
+        }.map(\.element)
     }
 
+    /// The whole project that a build folder belongs to: the outermost folder around it that is one. Working anywhere in it is
+    /// working on it, and one package of it can need the others.
+    static func project(of build: [String], _ settings: Settings, home: String) -> [String] {
+        let folder = Array(build.dropLast())
+        guard let root = projectFolders(settings, home: home).first(where: { folder.starts(with: $0) }) else { return folder }
+        return (root.count...folder.count).lazy.map { Array(folder.prefix($0)) }
+            .first { place in projectMarks.contains { CleanerFiles.exists(home: home, place + [$0]) } } ?? folder
+    }
+    static let projectMarks = Set(builds.values).union([".git"])
+
     private static func isLeftAlone(_ parts: [String], _ settings: Settings, home: String) -> Bool {
+        isLeftAlone(([home] + parts).joined(separator: "/"), settings)
+    }
+
+    static func isLeftAlone(_ path: String, _ settings: Settings) -> Bool {
         func split(_ path: String) -> [String] { path.lowercased().split(separator: "/").map(String.init) }
-        let mine = split(([home] + parts).joined(separator: "/"))
+        let mine = split(path)
         return settings.leaveAlone.contains { path in
             [path, CleanerFiles.resolved(path)].compactMap { $0 }.contains {
                 let theirs = split($0)
-                return !theirs.isEmpty && (mine.starts(with: theirs) || theirs.starts(with: mine))
+                return mine.starts(with: theirs) || theirs.starts(with: mine)
             }
         }
     }
@@ -109,11 +130,12 @@ extension Cleaner {
     static func owner(_ parts: [String]) -> String { (parts.last == "Data" ? parts.dropLast() : parts).last ?? "" }
 
     /// Why something can't go right now; nil when nothing uses it.
-    static func held(_ item: Item, _ world: World) -> String? {
+    static func held(_ item: Item, _ world: World, _ settings: Settings) -> String? {
+        if item.way == .tool(CleanerTools.versions) || item.parts == CleanerTools.brew, let user = CleanerTools.brewUser(world) { return "In use by \(user)" }
         var parts = item.parts
         if parts.isEmpty { return nil }
         // Someone who works in the project will want its build. Its name says nothing about an app.
-        if item.kind == .builds { parts.removeLast() } else if item.kind != .downloads, let app = apps(of: owner(parts), among: world.running()).first {
+        if item.kind == .builds { parts = project(of: parts, settings, home: world.home) } else if item.kind != .downloads, let app = apps(of: owner(parts), among: world.running()).first {
             return "Quit \(app.name) first"
         }
         let busy = CleanerTools.all.first { $0.parts == parts }?.busy ?? []

@@ -29,14 +29,13 @@ public enum CleanerTools {
     }
 
     static let docker = "docker"
+    public static let versions = "brew-versions"
+    static let brew = caches + ["Homebrew"]
     private static let caches = ["Library", "Caches"]
 
     static let all: [Tool] = [
-        Tool(id: "brew", title: "Homebrew", parts: caches + ["Homebrew"], programs: ["brew"],
-             arguments: { _ in ["cleanup", "--prune=all", "-s"] },
-             environment: { ["HOMEBREW_CACHE": $0, "HOMEBREW_NO_AUTOREMOVE": "1", "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1",
-                             "HOMEBREW_NO_ENV_HINTS": "1", "HOMEBREW_NO_COLOR": "1", "NONINTERACTIVE": "1", "SUDO_ASKPASS": "/usr/bin/false"] },
-             busy: ["brew"], note: "downloads and replaced versions"),
+        // Its own clean-up removes replaced versions too, so the folder is deleted, as its guide says for this.
+        Tool(id: "brew", title: "Homebrew downloads", parts: brew),
         Tool(id: "npm", title: "npm", parts: [".npm", "_cacache"], programs: ["npm"],
              arguments: { ["cache", "clean", "--force", "--cache", ($0 as NSString).deletingLastPathComponent] },
              environment: { _ in ["NPM_CONFIG_USERCONFIG": "/dev/null", "NPM_CONFIG_UPDATE_NOTIFIER": "false"] }, note: "downloads"),
@@ -86,6 +85,60 @@ public enum CleanerTools {
         guard let program = program([docker], world), let socket = world.dockerSockets.first(where: isSocket) else { return nil }
         return Call(program: program, arguments: ["--host", "unix://" + socket] + arguments,
                     environment: environment(world, program).merging(["DOCKER_CONFIG": "/var/empty/none"]) { $1 })
+    }
+
+    // MARK: Homebrew
+
+    /// Who uses Homebrew: brew itself, or a program that holds one of its locks.
+    static func brewUser(_ world: Cleaner.World) -> String? {
+        for folder in world.toolFolders {
+            let locks = (folder as NSString).deletingLastPathComponent + "/var/homebrew/locks"
+            if let user = world.user(locks, ["brew"]) { return user }
+        }
+        return nil
+    }
+
+    /// The programs of Homebrew that are there in several versions, by the version's folder, and the most that can go when
+    /// only one of each stays. nil when nothing is replaced, or when any folder that the clean-up reaches is to be left alone.
+    static func replacedVersions(_ world: Cleaner.World, _ settings: Cleaner.Settings, _ stop: CleanerStop) -> (sizes: [String: Int64], atMost: Int64)? {
+        guard let program = program(["brew"], world), !versionsLeftAlone(world, settings), let top = CleanerFiles.resolved(prefix(program)) else { return nil }
+        var sizes: [String: Int64] = [:], atMost: Int64 = 0
+        for formula in (try? CleanerFiles.list(home: top, ["Cellar"])) ?? [] where CleanerFiles.mayEnter(formula.info) && !stop.isAsked {
+            let versions = ((try? CleanerFiles.list(home: top, ["Cellar", formula.name])) ?? []).filter { CleanerFiles.mayEnter($0.info) && !$0.name.hasPrefix(".") }
+            guard versions.count > 1 else { continue }
+            var bytes: [Int64] = []
+            for version in versions {
+                guard let size = try? CleanerFiles.measure(home: top, ["Cellar", formula.name, version.name], stop: stop) else { continue }
+                sizes[formula.name + "/" + version.name] = size.bytes
+                bytes.append(size.bytes)
+            }
+            atMost += bytes.reduce(0, +) - (bytes.min() ?? 0)
+        }
+        return sizes.isEmpty ? nil : (sizes, atMost)
+    }
+
+    /// Which of those versions are still there.
+    static func stillThere(_ versions: some Sequence<String>, program: String) -> Set<String> {
+        Set(versions.filter { version in
+            var st = stat()
+            return lstat(prefix(program) + "/Cellar/" + version, &st) == 0
+        })
+    }
+
+    /// The folder that holds all of Homebrew: "/opt/homebrew" for "/opt/homebrew/bin/brew".
+    private static func prefix(_ program: String) -> String { ((program as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent }
+
+    static func versionsLeftAlone(_ world: Cleaner.World, _ settings: Cleaner.Settings) -> Bool {
+        guard let program = program(["brew"], world) else { return false }
+        let prefix = prefix(program)
+        return [prefix + "/Cellar", prefix + "/Caskroom", world.path(brew), world.path(["Library", "Logs", "Homebrew"])].contains { Cleaner.isLeftAlone($0, settings) }
+    }
+
+    static func versionsCall(_ world: Cleaner.World) -> Call? {
+        guard let program = program(["brew"], world) else { return nil }
+        let own = ["HOMEBREW_NO_AUTOREMOVE": "1", "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1", "HOMEBREW_NO_ENV_HINTS": "1",
+                   "HOMEBREW_NO_COLOR": "1", "NONINTERACTIVE": "1", "SUDO_ASKPASS": "/usr/bin/false"]
+        return Call(program: program, arguments: ["cleanup"], environment: environment(world, program).merging(own) { $1 })
     }
 
     private static func isSocket(_ path: String) -> Bool {

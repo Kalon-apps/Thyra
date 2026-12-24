@@ -13,16 +13,32 @@ final class CleanerExtension: LauncherExtension {
     private let host: ExtensionHost
     private let emptyTrash: () -> Void
     private let world: @MainActor () -> Cleaner.World
+    /// The text of the settings file as it is now.
+    private let read: (() throws -> String)?
     private var settings = Cleaner.Settings()
+    /// What is wrong with the settings. Nothing can be removed as long as there is something.
+    private var problem: String?
     private var session: Session?
 
-    init(host: ExtensionHost, emptyTrash: @escaping () -> Void, world: (@MainActor () -> Cleaner.World)? = nil) {
+    init(host: ExtensionHost, emptyTrash: @escaping () -> Void, read: (() throws -> String)? = nil, world: (@MainActor () -> Cleaner.World)? = nil) {
         self.host = host
         self.emptyTrash = emptyTrash
+        self.read = read
         self.world = world ?? { Self.thisMac(host) }
     }
 
-    func apply(_ s: ExtensionSettings) throws { settings = try Cleaner.Settings(s) }
+    /// Wrong settings don't switch it off, because then nobody would learn why it is gone.
+    func apply(_ s: ExtensionSettings) throws {
+        do { settings = try Cleaner.Settings(s); problem = nil } catch { problem = "\(error)" }
+    }
+
+    /// Looks at the file itself: the launcher keeps its old settings while something in the file is wrong, and those could
+    /// lack a folder that was meant to be left alone.
+    private func readSettings() -> Bool {
+        guard let read else { return problem == nil }
+        do { settings = try Cleaner.settings(in: read()); problem = nil } catch { problem = "\(error)" }
+        return problem == nil
+    }
 
     var commands: [Command] {
         [Command(id: "storage", customTitle: "Clean Up Storage", keepsOpen: true, defaultSymbol: "internaldrive") { [unowned self] in open() }]
@@ -54,6 +70,8 @@ final class CleanerExtension: LauncherExtension {
         var hidden: [String] = []
         var refreshing = false
         var freeBefore: Int64 = 0
+        /// Whether less may come back than is counted.
+        var atMost = false
 
         init(_ world: Cleaner.World, _ kinds: Set<Cleaner.Kind>) { self.world = world; pending = kinds }
 
@@ -78,6 +96,7 @@ final class CleanerExtension: LauncherExtension {
     private func open() {
         if case .removing = session?.phase { return host.present(workMode, "") }
         if case .done = session?.phase { return host.present(workMode, "") }
+        guard readSettings() else { return host.present(problemMode, "") }
         look()
         host.present(listMode, "")
     }
@@ -144,6 +163,7 @@ final class CleanerExtension: LauncherExtension {
 
     private static func things(_ n: Int) -> String { "\(n) \(n == 1 ? "thing" : "things")" }
     private static func total(_ items: [Cleaner.Item]) -> Int64 { items.reduce(0) { $0 + $1.size.bytes } }
+    private static func size(_ items: [Cleaner.Item]) -> String { Cleaner.size(total(items), atMost: items.contains(where: \.size.shares)) }
 
     private static func row(_ title: String, _ symbol: String, _ label: String = "", action: @escaping () -> Void = {}) -> PanelItem {
         PanelItem(title: title, symbol: symbol, kind: label.isEmpty ? nil : ItemKind(label: label, standalone: true), keepsOpen: true, action: action)
@@ -151,7 +171,9 @@ final class CleanerExtension: LauncherExtension {
 
     /// Rows whose order can change keep their selection by their ids.
     private static func results(_ rows: [(id: String, item: PanelItem)]) -> PanelResults {
-        PanelResults(count: rows.count, selectionIDs: rows.map(\.id)) { rows[$0].item }
+        let results = PanelResults(count: rows.count, selectionIDs: rows.map(\.id)) { rows[$0].item }
+        results.startsOnTop = true
+        return results
     }
 
     private static func matching(_ query: String, _ rows: [(id: String, item: PanelItem)]) -> [(id: String, item: PanelItem)] {
@@ -165,31 +187,43 @@ final class CleanerExtension: LauncherExtension {
         return ("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([url]) })
     }
 
+    private var problemMode: PanelMode {
+        let words = problem ?? ""
+        return PanelMode(name: Self.questionName, placeholder: "clean up storage", search: { _ in
+            PanelResults([Self.row("Nothing can be removed", "xmark.octagon", "config.toml needs a change first"), Self.row(words, "info.circle")])
+        }, onClose: { [weak self] in self?.host.backToRoot() }, allowsLaunchRepeat: false)
+    }
+
     // MARK: The list
 
     private var listMode: PanelMode {
         PanelMode(name: Self.listName, placeholder: "clean up storage", search: { [weak self] query in
             guard let self, let s = session else { return .empty }
             var rows: [(id: String, item: PanelItem)] = []
-            for (kind, items) in Swift.Dictionary(grouping: s.items, by: \.kind).sorted(by: { (Self.total($0.value), $1.key.rawValue) > (Self.total($1.value), $0.key.rawValue) }) {
+            // The Trash comes after all others, so that it is never the first row, which is highlighted.
+            for (kind, items) in Swift.Dictionary(grouping: s.items.filter { $0.kind != .trash }, by: \.kind).sorted(by: { (Self.total($0.value), $1.key.rawValue) > (Self.total($1.value), $0.key.rawValue) }) {
                 let words = Self.words(kind)
-                let held = Self.total(items.filter { $0.held != nil }), free = Self.total(items) - held
-                let size = (free > 0 || held == 0 ? Cleaner.size(free) + (held > 0 ? ", " : "") : "") + (held > 0 ? Cleaner.size(held) + " in use" : "")
-                    + (s.pending.contains(kind) ? "…" : "")
-                rows.append((kind.rawValue, Self.row(words.title, words.symbol, "\(words.about) · \(size)") { [weak self] in
+                let held = items.filter { $0.held != nil }, free = items.filter { $0.held == nil }
+                let size = (free.isEmpty ? [] : [Self.size(free)]) + (held.isEmpty ? [] : [Self.size(held) + " in use"])
+                rows.append((kind.rawValue, Self.row(words.title, words.symbol, "\(words.about) · \(size.joined(separator: ", "))" + (s.pending.contains(kind) ? "…" : "")) { [weak self] in
                     guard let self else { return }
-                    kind == .trash ? askToEmpty() : host.show(kindMode(kind), "")
+                    host.show(kindMode(kind), "")
                 }))
             }
-            if s.hidden.contains("Trash") {
-                rows.append(("trash", Self.row("Trash", "trash", "Gone for good when emptied · size not known") { [weak self] in self?.askToEmpty() }))
+            let bin = s.items(.trash)
+            var trash: [(id: String, item: PanelItem)] = []
+            if !bin.isEmpty || s.hidden.contains("Trash") {
+                let words = Self.words(.trash), size = bin.isEmpty ? "size not known" : Self.size(bin)
+                trash = [("trash", Self.row(words.title, words.symbol, "\(words.about) · \(size)") { [weak self] in self?.askToEmpty() })]
             }
+            let isEmpty = rows.isEmpty
             rows = Self.matching(query, rows)
             if !s.pending.isEmpty {
-                rows.append(("looking", PanelItem(title: rows.isEmpty ? "Looking for what can go…" : "Still measuring…", keepsOpen: true, busy: true) {}))
-            } else if s.items.isEmpty, s.hidden.isEmpty {
-                rows.append(("none", Self.row("Nothing to clean up", "checkmark.circle")))
+                rows.append(("looking", PanelItem(title: isEmpty ? "Looking for what can go…" : "Still measuring…", keepsOpen: true, busy: true) {}))
+            } else if isEmpty, query.isEmpty {
+                rows.append(("none", Self.row(trash.isEmpty && s.hidden.isEmpty ? "Nothing to clean up" : "Nothing else to clean up", "checkmark.circle")))
             }
+            rows += Self.matching(query, trash)
             guard query.isEmpty else { return Self.results(rows) }
             let hidden = s.hidden.filter { $0 != "Trash" }.sorted()
             if !hidden.isEmpty {
@@ -228,7 +262,7 @@ final class CleanerExtension: LauncherExtension {
         let going = s.going(kind)
         guard !going.isEmpty else { return Self.row("Nothing chosen yet", "circle.dashed", "Return on a line chooses it") }
         let trash = going.allSatisfy { $0.way == .trash } ? "to the Trash · " : ""
-        return Self.row("Remove " + Self.things(going.count), "xmark.bin", trash + "asks first · " + Cleaner.size(Self.total(going))) { [weak self] in
+        return Self.row("Remove " + Self.things(going.count), "xmark.bin", trash + "asks first · " + Self.size(going)) { [weak self] in
             guard let self else { return }
             host.show(questionMode(going) { [weak self] in
                 guard let self else { return }
@@ -238,7 +272,7 @@ final class CleanerExtension: LauncherExtension {
     }
 
     private func row(_ item: Cleaner.Item, _ s: Session) -> PanelItem {
-        let size = Cleaner.size(item.size.bytes), chosen = s.chosen.contains(item.id)
+        let size = Self.size([item]), chosen = s.chosen.contains(item.id)
         var parts = [item.held ?? item.note]
         // Where everything goes to the Trash, the first row says so.
         if item.kind == .apps || item.kind == .developer, item.way == .trash, item.held == nil { parts.append("to the Trash") }
@@ -277,20 +311,22 @@ final class CleanerExtension: LauncherExtension {
         let own = items.filter { if case .tool = $0.way { true } else { false } }
         let gone = items.filter { $0.way == .delete }
         func line(_ some: [Cleaner.Item], _ one: String, _ many: String, _ symbol: String, _ note: String) -> [PanelItem] {
-            some.isEmpty ? [] : [Self.row("\(some.count) \(some.count == 1 ? one : many)", symbol, note + " · " + Cleaner.size(Self.total(some)))]
+            some.isEmpty ? [] : [Self.row("\(some.count) \(some.count == 1 ? one : many)", symbol, note + " · " + Self.size(some))]
         }
-        let title = "Remove \(Self.things(items.count)), \(Cleaner.size(Self.total(items)))?"
+        let title = "Remove \(Self.things(items.count)), \(Self.size(items))?"
         var rows = [Self.row(title, "questionmark.circle", "Return removes · Escape goes back", action: Self.unhurried { [weak self] in self?.remove(items) })]
         rows += line(gone, "is deleted for good", "are deleted for good", "xmark.bin", "made again when needed")
         rows += line(own, "is cleared by its own tool, for good", "are cleared by their own tools, for good", "hammer", "made again")
-        rows += line(trash, "goes to the Trash", "go to the Trash", "trash", "can be put back")
-        if own.contains(where: { $0.way == .tool("brew") }) { rows.append(Self.row("Homebrew also removes versions it has replaced", "info.circle")) }
+        rows += line(trash, "goes to the Trash", "go to the Trash", "trash", "the log says where from")
+        if own.contains(where: { $0.way == .tool(CleanerTools.versions) }) {
+            rows.append(Self.row("Homebrew keeps only the newest version of each program", "info.circle", "and clears its old downloads"))
+        }
         return PanelMode(name: Self.questionName, placeholder: "remove?", search: { Self.answers($0, rows) }, onClose: back, allowsLaunchRepeat: false)
     }
 
     private func askToEmpty() {
         guard let s = session else { return }
-        let size = s.items(.trash).first.map { ", " + Cleaner.size($0.size.bytes) } ?? ""
+        let bin = s.items(.trash), size = bin.isEmpty ? "" : ", " + Self.size(bin)
         let empty = Self.unhurried { [weak self] in
             guard let self else { return }
             do { try Cleaner.note("asked Finder to empty the Trash", s.world) } catch { return failed(error) }
@@ -311,10 +347,16 @@ final class CleanerExtension: LauncherExtension {
     private func remove(_ items: [Cleaner.Item]) {
         guard let old = session, !items.isEmpty else { return }
         if case .removing = old.phase { return }
+        guard readSettings() else {
+            old.stop.ask()
+            session = nil
+            return host.show(problemMode, "")
+        }
         // The search ends here, and its results with it: they are out of date after this.
         old.stop.ask()
         let s = Session(old.world, [])
         s.freeBefore = Self.free(s.world)
+        s.atMost = items.contains(where: \.size.shares)
         s.phase = .removing(0, of: items.count, title: items[0].title, freed: 0)
         session = s
         host.show(workMode, "")
@@ -357,7 +399,7 @@ final class CleanerExtension: LauncherExtension {
             guard let self, let s = session else { return .empty }
             switch s.phase {
             case .removing(let n, let count, let title, let freed):
-                let label = "\(n + 1) of \(count)" + (freed > 0 ? " · \(Cleaner.size(freed)) freed" : "") + (s.stop.isAsked ? "" : " · Escape stops")
+                let label = "\(n + 1) of \(count)" + (freed > 0 ? " · \(Cleaner.size(freed, atMost: s.atMost)) freed" : "") + (s.stop.isAsked ? "" : " · Escape stops")
                 return PanelResults([PanelItem(title: s.stop.isAsked ? "Stopping…" : "Removing \(title)", kind: ItemKind(label: label, standalone: true), keepsOpen: true, busy: true) {}])
             case .done(let outcomes): return PanelResults(result(outcomes, s))
             case .asked: return PanelResults([Self.row("Finder was asked to empty the Trash", "checkmark.circle", "it can take a while")])
@@ -372,13 +414,17 @@ final class CleanerExtension: LauncherExtension {
     }
 
     private func result(_ outcomes: [Cleaner.Outcome], _ s: Session) -> [PanelItem] {
-        let freed = outcomes.reduce(0) { $0 + $1.freed }, trashed = outcomes.reduce(0) { $0 + $1.trashed }
+        let gone = outcomes.filter { $0.freed > 0 }, atMost = gone.contains { $0.item.size.shares && $0.item.way != .tool(CleanerTools.versions) }
+        let freed = gone.reduce(0) { $0 + $1.freed }, trashed = outcomes.reduce(0) { $0 + $1.trashed }
         let untouched = outcomes.filter { $0.left == Cleaner.stoppedBefore }.count
         let trash = Self.row("\(Cleaner.size(trashed)) is in the Trash", "trash", "Return asks to empty it") { [weak self] in self?.askToEmpty() }
         var rows: [PanelItem] = []
         if freed > 0 {
-            rows.append(Self.row("Freed \(Cleaner.size(freed))", "checkmark.circle", Self.things(outcomes.filter { $0.freed > 0 }.count)))
-        } else if trashed == 0 {
+            rows.append(Self.row("Freed \(Cleaner.size(freed, atMost: atMost))", "checkmark.circle", Self.things(gone.count)))
+        } else if trashed > 0 {
+            // Something harmless comes first, because the first row is highlighted.
+            rows.append(Self.row("Moved \(Self.things(outcomes.filter { $0.trashed > 0 }.count)) to the Trash", "checkmark.circle", "empty it to free the space"))
+        } else {
             rows.append(Self.row("Nothing was removed", "xmark.octagon"))
         }
         if trashed > 0 { rows.append(trash) }
@@ -398,8 +444,8 @@ final class CleanerExtension: LauncherExtension {
 
     private func logRow(back: @autoclosure @escaping () -> PanelMode) -> PanelItem {
         Self.row("What was removed", "list.bullet.rectangle", "the log") { [weak self] in
-            guard let self, let log = session?.world.log else { return }
-            let lines = Self.entries((try? String(contentsOf: log, encoding: .utf8)) ?? "")
+            guard let self, let world = session?.world else { return }
+            let log = world.log, lines = Self.entries((try? String(contentsOf: log, encoding: .utf8)) ?? "", home: world.home)
             host.show(PanelMode(name: Self.logName, placeholder: "what was removed", search: { q in
                 let shown = q.isEmpty ? lines : lines.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.about.localizedCaseInsensitiveContains(q) }
                 return PanelResults(count: shown.count) { i in
@@ -413,13 +459,19 @@ final class CleanerExtension: LauncherExtension {
 
     /// The newest lines of the log first, as what went and what became of it. The line written before a removal is
     /// only shown when none came after it, which means that Thyra was stopped in between.
-    private static func entries(_ log: String) -> [(name: String, about: String)] {
-        var out: [(name: String, about: String)] = []
+    private static func entries(_ log: String, home: String) -> [(name: String, about: String)] {
+        var out: [(name: String, about: String)] = [], last = ""
         for line in log.split(separator: "\n").suffix(1000).reversed() {
-            guard let cut = line.range(of: ": ~/") else { out.append((String(line.dropFirst(21)), String(line.prefix(16)))); continue }
-            let name = "~/" + line[cut.upperBound...], what = line[..<cut.lowerBound].dropFirst(21)
-            if ["deleting", "moving", "clearing"].contains(where: what.hasPrefix), out.last?.name == name { continue }
-            out.append((name, "\(what) · \(line.prefix(16))"))
+            let words = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard let time = words.first?.prefix(16), words.count >= 2 else { continue }
+            guard words.count >= 4 else { out.append((words[1], String(time))); continue }
+            let path = words[3], name = (path as NSString).lastPathComponent
+            if ["deleting", "moving", "clearing"].contains(where: words[1].hasPrefix), last == path { continue }
+            last = path
+            // Its name in the Trash, when it had to get another one there.
+            let new = words.count > 4 ? (words[4] as NSString).lastPathComponent : name
+            let what = words[1] + (new == name ? "" : " as “\(new)”")
+            out.append((path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path, [what, words[2], String(time)].filter { !$0.isEmpty }.joined(separator: " · ")))
         }
         return out
     }
