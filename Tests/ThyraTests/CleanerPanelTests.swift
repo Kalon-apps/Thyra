@@ -103,7 +103,8 @@ import Testing
         #expect(titles().first?.hasPrefix("Freed 9") == true)
         #expect(titles().contains { $0.contains("is in the Trash") } && titles().contains { $0.hasPrefix("Free on this Mac") })
         try press("What was removed")
-        #expect(titles().first?.contains("now in the Trash") == true)
+        #expect(titles() == ["~/Library/Caches/org.example.draw", "~/Library/Caches/us.zoom.xos"])
+        #expect(rows().first?.kind?.label.contains("now in the Trash") == true)
     }
 
     @Test func escapeGoesBackAndRemovesNothing() async throws {

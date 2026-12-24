@@ -283,7 +283,7 @@ final class CleanerExtension: LauncherExtension {
         var rows = [Self.row(title, "questionmark.circle", "Return removes · Escape goes back", action: Self.unhurried { [weak self] in self?.remove(items) })]
         rows += line(gone, "is deleted for good", "are deleted for good", "xmark.bin", "made again when needed")
         rows += line(own, "is cleared by its own tool, for good", "are cleared by their own tools, for good", "hammer", "made again")
-        rows += line(trash, "goes to the Trash", "go to the Trash", "trash", "you can put it back")
+        rows += line(trash, "goes to the Trash", "go to the Trash", "trash", "can be put back")
         if own.contains(where: { $0.way == .tool("brew") }) { rows.append(Self.row("Homebrew also removes versions it has replaced", "info.circle")) }
         return PanelMode(name: Self.questionName, placeholder: "remove?", search: { Self.answers($0, rows) }, onClose: back, allowsLaunchRepeat: false)
     }
@@ -374,7 +374,7 @@ final class CleanerExtension: LauncherExtension {
     private func result(_ outcomes: [Cleaner.Outcome], _ s: Session) -> [PanelItem] {
         let freed = outcomes.reduce(0) { $0 + $1.freed }, trashed = outcomes.reduce(0) { $0 + $1.trashed }
         let untouched = outcomes.filter { $0.left == Cleaner.stoppedBefore }.count
-        let trash = Self.row("\(Cleaner.size(trashed)) is in the Trash", "trash", "Return empties the Trash") { [weak self] in self?.askToEmpty() }
+        let trash = Self.row("\(Cleaner.size(trashed)) is in the Trash", "trash", "Return asks to empty it") { [weak self] in self?.askToEmpty() }
         var rows: [PanelItem] = []
         if freed > 0 {
             rows.append(Self.row("Freed \(Cleaner.size(freed))", "checkmark.circle", Self.things(outcomes.filter { $0.freed > 0 }.count)))
@@ -399,15 +399,28 @@ final class CleanerExtension: LauncherExtension {
     private func logRow(back: @autoclosure @escaping () -> PanelMode) -> PanelItem {
         Self.row("What was removed", "list.bullet.rectangle", "the log") { [weak self] in
             guard let self, let log = session?.world.log else { return }
-            let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").suffix(1000).reversed().map(String.init)
+            let lines = Self.entries((try? String(contentsOf: log, encoding: .utf8)) ?? "")
             host.show(PanelMode(name: Self.logName, placeholder: "what was removed", search: { q in
-                let shown = q.isEmpty ? lines : lines.filter { $0.localizedCaseInsensitiveContains(q) }
+                let shown = q.isEmpty ? lines : lines.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.about.localizedCaseInsensitiveContains(q) }
                 return PanelResults(count: shown.count) { i in
-                    var row = Self.row(shown[i], "text.alignleft")
+                    var row = Self.row(shown[i].name, "text.alignleft", shown[i].about)
                     row.openInApp = ("Open the File", { NSWorkspace.shared.open(log) })
                     return row
                 }
             }, onClose: { [weak self] in self?.host.show(back(), "") }), "")
         }
+    }
+
+    /// The newest lines of the log first, as what went and what became of it. The line written before a removal is
+    /// only shown when none came after it, which means that Thyra was stopped in between.
+    private static func entries(_ log: String) -> [(name: String, about: String)] {
+        var out: [(name: String, about: String)] = []
+        for line in log.split(separator: "\n").suffix(1000).reversed() {
+            guard let cut = line.range(of: ": ~/") else { out.append((String(line.dropFirst(21)), String(line.prefix(16)))); continue }
+            let name = "~/" + line[cut.upperBound...], what = line[..<cut.lowerBound].dropFirst(21)
+            if ["deleting", "moving", "clearing"].contains(where: what.hasPrefix), out.last?.name == name { continue }
+            out.append((name, "\(what) · \(line.prefix(16))"))
+        }
+        return out
     }
 }
