@@ -135,22 +135,14 @@ final class Keycaps {
 
 /// Key caps as a view of their own, for the footer and the actions menu.
 final class KeycapsView: NSView {
-    private struct CacheKey: Equatable {
-        let keys: [String]
-        let width: Int
-        let height: Int
-        let scale: CGFloat
-    }
-
     var keys: [String] = [] {
-        didSet { if keys != oldValue { lastKey = nil; invalidateIntrinsicContentSize(); needsDisplay = true } }
+        didSet { if keys != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } }
     }
     var font = NSFont.systemFont(ofSize: 11) { didSet { restyle() } }
     var textColor = NSColor.labelColor { didSet { restyle() } }
     var borderColor = NSColor.separatorColor { didSet { restyle() } }
 
     private var made: Keycaps?
-    private var lastKey: CacheKey?
     private var caps: Keycaps {
         if let made { return made }
         let caps = Keycaps(font: font, textColor: textColor, borderColor: borderColor)
@@ -158,61 +150,19 @@ final class KeycapsView: NSView {
         return caps
     }
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
     private func restyle() {
         made = nil
-        lastKey = nil
         invalidateIntrinsicContentSize()
         needsDisplay = true
     }
 
     override var isFlipped: Bool { true }
-    override var wantsUpdateLayer: Bool { true }
 
     override var intrinsicContentSize: NSSize { caps.size(keys) }
 
-    override func setFrameSize(_ newSize: NSSize) {
-        let changed = newSize != frame.size
-        super.setFrameSize(newSize)
-        if changed { lastKey = nil; needsDisplay = true }
-    }
-
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        lastKey = nil
-        needsDisplay = true
-    }
-
-    override func updateLayer() {
-        guard let layer, let window else { return }
-        guard !keys.isEmpty, bounds.width > 0, bounds.height > 0 else {
-            lastKey = nil
-            if layer.contents != nil { layer.contents = nil }
-            return
-        }
-        let scale = window.backingScaleFactor
-        let w = Int((bounds.width * scale).rounded()), h = Int((bounds.height * scale).rounded())
-        guard w > 0, h > 0 else { return }
-        let key = CacheKey(keys: keys, width: w, height: h, scale: scale)
-        if key == lastKey, layer.contents != nil { return }
-        let space = window.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: space, bitmapInfo: IconCache.bitmapInfo) else { return }
-        ctx.translateBy(x: 0, y: CGFloat(h))
-        ctx.scaleBy(x: scale, y: -scale)
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         caps.draw(keys, at: NSPoint(x: 0, y: (bounds.height - caps.capHeight) / 2), in: ctx)
-        if let image = ctx.makeImage() {
-            if layer.contentsScale != scale { layer.contentsScale = scale }
-            layer.contents = image
-            lastKey = key
-        }
     }
 }
