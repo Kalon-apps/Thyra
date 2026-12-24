@@ -11,6 +11,7 @@ final class DetailView: FlippedView {
     private let heading = NSTextField(labelWithString: "Information")
     private var rows: [(stripe: NSView, label: NSTextField, value: NSTextField, icon: NSImageView)] = []
     private var shown: String?
+    private var page: NSView?
     private var a: Config.Appearance!
     private var font = NSFont.systemFont(ofSize: 12)
     /// The terminal preview's lines, where they go, and how many lines it is scrolled back from the end.
@@ -49,6 +50,7 @@ final class DetailView: FlippedView {
         if detail == nil, shown == nil, isHidden { return }
         guard detail?.id != shown || detail == nil else { return }
         shown = detail?.id
+        dropPage()
         guard let detail else { isHidden = true; termGroup = nil; image.image = nil; return }
         isHidden = false
         let pad = a.padding, width = bounds.width, rowH = (a.rowHeight * 0.9).rounded()
@@ -139,7 +141,19 @@ final class DetailView: FlippedView {
             image.isHidden = false
             image.frame = area
             showImage(url, decrypt: decrypt, id: detail.id, in: area.size)
+        case .page(let make):
+            termGroup = nil
+            [text, terminal, image].forEach { $0.isHidden = true }
+            image.image = nil
+            let made = make(bounds, a, font)
+            page = made
+            addSubview(made)
         }
+    }
+
+    private func dropPage() {
+        page?.removeFromSuperview()
+        page = nil
     }
 
     /// The last image previews, at the size they were shown (most recently shown at the end).
@@ -171,6 +185,7 @@ final class DetailView: FlippedView {
     /// and clears hidden preview view state while the panel rests closed.
     func clearHidden() {
         trimPreviews(keeping: Self.idlePreviewLimit)
+        if page != nil { show(nil) }
         guard isHidden else { return }
         shown = nil
         termGroup = nil

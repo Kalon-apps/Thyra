@@ -6,8 +6,9 @@ extension AppDelegate {
 
     /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps.
     var startMode: PanelMode {
-        // For looking at the views that ask a question in the launcher, and at thyra:usage.
+        // For looking at the views that ask a question in the launcher, at thyra:usage and at thyra:about.
         if CommandLine.arguments.contains("--usage") { return thyra.usageMode }
+        if CommandLine.arguments.contains("--about") { return thyra.aboutMode }
         if let i = CommandLine.arguments.firstIndex(of: "--uninstall") {
             let next = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : ""
             if next.hasSuffix(".app") { return uninstaller.reviewMode(forAppAt: next) }

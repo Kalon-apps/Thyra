@@ -27,7 +27,7 @@ cp -R plugins "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Helpers"
 xcrun clang -O2 -mmacosx-version-min=13.0 -DLUA_USE_POSIX Vendor/Lua/onelua.c -o "$APP/Contents/Helpers/lua"
 
-cp assets/AppIcon.icns "$APP/Contents/Resources/"
+cp -R assets/AppIcon.icns assets/marks "$APP/Contents/Resources/"
 
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)

@@ -112,6 +112,8 @@ struct PanelDetail {
         /// A terminal's text in a fixed-width font, its last lines showing, each cut at the pane's edge.
         case terminal(String)
         case image(URL, decrypt: (@Sendable (Data) -> Data?)? = nil)
+        /// A page of its own that fills the pane; made when it is shown and let go of afterwards.
+        case page(@MainActor (NSRect, Config.Appearance, NSFont) -> NSView)
     }
     /// Says when the pane shows something else, so moving to another row with the same detail does nothing.
     let id: String

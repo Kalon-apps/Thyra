@@ -60,7 +60,7 @@ final class ThyraExtension: LauncherExtension {
          Command(id: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") },
          Command(id: "prefixes", customTitle: "Prefixes", keepsOpen: true) { [unowned self] in host.present(prefixesMode, "") },
          Command(id: "extensions", keepsOpen: true) { [unowned self] in host.present(listMode(.extensions), "") }]
-        all.append(Command(id: "about", customTitle: "About Thyra", keepsOpen: true, defaultSymbol: "info.circle") { [unowned self] in host.present(aboutMode, "") })
+        all.append(Command(id: "about", customTitle: "About Thyra", keepsOpen: true, defaultSymbol: "thyra") { [unowned self] in host.present(aboutMode, "") })
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds)
             || ($0.id == "extensions" && !showExtensions) }
         return all
@@ -80,19 +80,20 @@ final class ThyraExtension: LauncherExtension {
         }, onClose: host.backToRoot)
     }
 
-    /// The version, and whose work Thyra is based on.
-    private var aboutMode: PanelMode {
+    /// The picture, the version, and whose work Thyra is based on. Enter opens raymarch.
+    var aboutMode: PanelMode {
         PanelMode(name: "about", placeholder: "about Thyra", search: { _ in
-            let info = Bundle.main.infoDictionary ?? [:]
-            let version = info["CFBundleShortVersionString"] as? String ?? "development build"
-            let open = { _ = NSWorkspace.shared.open(URL(string: Origin.link)!) }
-            return PanelResults([
-                PanelItem(title: "Thyra \(version)", symbol: "thyra", keepsOpen: true) {},
-                PanelItem(title: Origin.credit, symbol: "link", kind: ItemKind(label: "Open", standalone: true), restoresFocus: false, action: open),
-                PanelItem(title: Origin.note, symbol: "info.circle", keepsOpen: true) {},
-                PanelItem(title: "MIT licence · © 2026 Sylvan Franklin, Swarnim114", symbol: "doc.text", keepsOpen: true) {},
-            ])
-        }, onClose: host.backToRoot)
+            func open(_ link: String) { _ = NSWorkspace.shared.open(URL(string: link)!) }
+            return PanelResults([PanelItem(
+                title: "About Thyra", symbol: "thyra", restoresFocus: false,
+                detail: {
+                    PanelDetail(id: "about", preview: .page { frame, a, font in
+                        AboutView(frame: frame, appearance: a, font: font, info: Bundle.main.infoDictionary ?? [:], resources: Bundle.main.resourceURL)
+                    })
+                },
+                launchTitle: "Open raymarch", extraActions: [PanelAction(title: "Open the Source of Thyra", shortcut: nil) { open(Origin.source) }]
+            ) { open(Origin.link) }])
+        }, onClose: host.backToRoot, showsDetail: true, detailOnly: true)
     }
 
     /// Every command and how many times it was run, the most used first.
