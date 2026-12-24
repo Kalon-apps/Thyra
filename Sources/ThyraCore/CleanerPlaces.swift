@@ -1,0 +1,121 @@
+import Foundation
+
+/// The fixed list of places. `refusal` is asked for each thing right before it goes.
+extension Cleaner {
+    static let caches = ["Library", "Caches"], logs = ["Library", "Logs"], downloads = ["Downloads"], trash = [".Trash"]
+    static let support = ["Library", "Application Support"], backups = ["Library", "Application Support", "MobileSync", "Backup"]
+    /// Android Studio keeps work in the folder beside it, so Chrome's is named by itself.
+    static let chrome = ["Library", "Caches", "Google", "Chrome"]
+
+    /// Build folders, each with the file that a project has beside it.
+    static let builds = ["node_modules": "package.json", ".build": "Package.swift", "target": "Cargo.toml"]
+
+    /// Caches that are deleted at once: their apps are known to fill them again by themselves.
+    private static let certain: Set<String> = [
+        "com.google.chrome", "chromium", "org.chromium.chromium", "firefox", "org.mozilla.firefox", "librewolf", "zen", "bravesoftware",
+        "com.brave.browser", "microsoft edge", "com.microsoft.edgemac", "vivaldi", "com.vivaldi.vivaldi", "com.operasoftware.opera",
+        "arc", "company.thebrowser.browser", "net.imput.helium", "com.spotify.client", "com.tinyspeck.slackmacgap", "com.hnc.discord", "us.zoom.xos",
+        "com.microsoft.vscode", "com.microsoft.teams2", "com.figma.desktop", "notion.id", "com.colliderli.iina", "steam", "com.valvesoftware.steam",
+    ]
+    /// Caches that hold more than a cache: work, settings or environments that nobody makes again.
+    private static let neverNames: Set<String> = [
+        "apple", "cloudkit", "geoservices", "familycircle", "passkit", "google", "jetbrains", "deno", "pypoetry", "raymarch",
+    ]
+    private static let neverParts = ["com.apple.", "thyra", "kalon", "galene", "1password", "bitwarden", "keepass", "keychain", "lastpass", "dashlane",
+                                     "authenticator", "wallet"]
+
+    static func stays(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return name.hasPrefix(".") || neverNames.contains(name) || neverParts.contains(where: name.contains)
+    }
+
+    /// Why this can't go in this way; nil when it can.
+    static func refusal(_ parts: [String], _ way: Way, _ settings: Settings, home: String) -> String? {
+        let no = "it is not on the list of places that can be cleaned"
+        if way == .tool(CleanerTools.docker) { return parts.isEmpty ? nil : no }
+        guard !parts.isEmpty, parts.allSatisfy(CleanerFiles.isPlain) else { return no }
+        if isLeftAlone(parts, settings, home: home) { return "your settings leave it alone" }
+        let folder = Array(parts.dropLast()), name = parts.last!
+        let tool = CleanerTools.all.first { $0.parts == parts }
+        switch way {
+        case .shown:
+            return "it is only shown"
+        case .tool(let id):
+            return tool?.id == id && tool?.arguments != nil ? nil : no
+        case .delete:
+            if let tool { return tool.deletable ? nil : no }
+            return parts == chrome || folder == caches && certain.contains(name.lowercased()) && !stays(name) ? nil : no
+        case .trash:
+            if let tool { return tool.toTrash ? nil : no }
+            if parts == chrome || (folder == caches || folder == logs) && !stays(name) { return nil }
+            if folder == downloads, !name.hasPrefix(".") { return nil }
+            return builds[name] != nil && isInProject(folder, settings, home: home) ? nil : no
+        }
+    }
+
+    /// Whether a folder is in one of the project folders and not in a hidden or built part of it.
+    private static func isInProject(_ parts: [String], _ settings: Settings, home: String) -> Bool {
+        projectFolders(settings, home: home).contains { root in
+            parts.starts(with: root) && !parts.dropFirst(root.count).contains(where: skips)
+        }
+    }
+
+    /// Folders in which no project is looked for.
+    static func skips(_ name: String) -> Bool {
+        name.hasPrefix(".") || name == "Library" || builds[name] != nil
+            || [".app", ".xcodeproj", ".photoslibrary", ".bundle", ".framework"].contains(where: name.lowercased().hasSuffix)
+    }
+
+    /// The project folders of the settings, as parts below the home folder. The home folder itself, Library, hidden
+    /// folders, downloads and media, and everything outside the home folder are not taken.
+    static func projectFolders(_ settings: Settings, home: String) -> [[String]] {
+        settings.projects.compactMap { path in
+            guard path.hasPrefix("/"), let real = CleanerFiles.resolved(path), real.hasPrefix(home + "/") else { return nil }
+            let parts = real.dropFirst(home.count + 1).split(separator: "/").map(String.init)
+            guard let first = parts.first, !parts.contains(where: skips),
+                  !["applications", "downloads", "pictures", "movies", "music", "public", "library"].contains(first.lowercased()) else { return nil }
+            return parts
+        }
+    }
+
+    private static func isLeftAlone(_ parts: [String], _ settings: Settings, home: String) -> Bool {
+        func split(_ path: String) -> [String] { path.lowercased().split(separator: "/").map(String.init) }
+        let mine = split(([home] + parts).joined(separator: "/"))
+        return settings.leaveAlone.contains { path in
+            [path, CleanerFiles.resolved(path)].compactMap { $0 }.contains {
+                let theirs = split($0)
+                return !theirs.isEmpty && (mine.starts(with: theirs) || theirs.starts(with: mine))
+            }
+        }
+    }
+
+    // MARK: Who uses it
+
+    /// Apps whose cache folder has neither their id nor their name.
+    private static let owners = ["chrome": "com.google.chrome", "steam": "com.valvesoftware.steam", "bravesoftware": "com.brave.browser",
+                                 "arc": "company.thebrowser.browser", "deriveddata": "com.apple.dt.xcode"]
+
+    /// The apps that a folder in Caches or Logs belongs to, by its name.
+    static func apps(of folder: String, among apps: [App]) -> [App] {
+        let folder = folder.lowercased()
+        return apps.filter { app in
+            let id = app.id.lowercased(), name = app.name.lowercased()
+            if !id.isEmpty, id == folder || folder.hasPrefix(id + ".") || folder.contains(".") && id.hasPrefix(folder + ".") || owners[folder] == id { return true }
+            return !name.isEmpty && (name == folder || [" ", "-", "."].contains { folder.hasPrefix(name + $0) })
+        }
+    }
+
+    /// Why something can't go right now; nil when nothing uses it.
+    static func held(_ parts: [String], _ world: World) -> String? {
+        guard let name = parts.last else { return nil }
+        if let app = apps(of: name, among: world.running()).first { return "Quit \(app.name) first" }
+        let busy = CleanerTools.all.first { $0.parts == parts }?.busy ?? []
+        return world.user(world.path(parts), busy).map { "In use by \($0)" }
+    }
+
+    static func trouble(_ size: CleanerFiles.Measure) -> String? {
+        if size.unreadable { return "Not allowed to look inside" }
+        if size.otherDisk { return "Part of it is on another disk" }
+        return size.online ? "Part of it is only in iCloud" : nil
+    }
+}

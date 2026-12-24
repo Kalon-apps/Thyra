@@ -62,10 +62,13 @@ public enum Cleaner {
         public var run: @Sendable (CleanerTools.Call, CleanerStop) -> (ok: Bool, output: String) = { CleanerTools.run($0, stop: $1) }
         /// Tools are only taken from here, not from the PATH.
         public var toolFolders = ["/opt/homebrew/bin", "/usr/local/bin"]
+        /// Where OrbStack and Docker listen on this Mac while they run.
+        public var dockerSockets: [String]
 
         public init(home: String, log: URL) {
             self.home = CleanerFiles.resolved(home) ?? home
             self.log = log
+            dockerSockets = [self.home + "/.orbstack/run/docker.sock", self.home + "/.docker/run/docker.sock"]
         }
         public func path(_ parts: [String]) -> String { ([home] + parts).joined(separator: "/") }
     }

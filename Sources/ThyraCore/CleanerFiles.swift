@@ -101,14 +101,16 @@ public enum CleanerFiles {
         return next
     }
 
-    /// The names in a folder, without "." and "..".
-    static func names(home: String, _ parts: [String]) throws -> [String] {
+    /// What is directly in a folder.
+    static func list(home: String, _ parts: [String]) throws -> [(name: String, info: stat)] {
         try open(home: home, parts) { folder, name, found in
-            guard found.st_mode & S_IFMT == S_IFDIR else { throw found.st_mode & S_IFMT == S_IFLNK ? Trouble.link : Trouble.other("not a folder") }
             let inside = try enter(folder, name, device: found.st_dev)
             guard let list = fdopendir(inside) else { close(inside); throw Trouble(errno) }
             defer { closedir(list) }
-            return entries(list)
+            return entries(list).compactMap { name in
+                var st = stat()
+                return fstatat(inside, name, &st, AT_SYMLINK_NOFOLLOW) == 0 ? (name, st) : nil
+            }
         }
     }
 
