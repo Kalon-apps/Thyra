@@ -54,6 +54,8 @@ public enum Cleaner {
         public var now: @Sendable () -> Date = { Date() }
         public var installed: [App] = []
         public var running: @Sendable () -> [App] = { [] }
+        /// Whether macOS knows an app with this id, wherever it is.
+        public var knows: @Sendable (_ id: String) -> Bool = { _ in false }
         /// The program that has a file open below a path or has one of these names.
         public var user: @Sendable (_ path: String, _ names: [String]) -> String? = { CleanerUse.user(of: $0, named: $1) }
         /// Whether macOS lets Thyra look without asking anybody.

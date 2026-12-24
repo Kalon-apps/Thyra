@@ -273,6 +273,7 @@ extension Config {
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "brew:upgrade" = "arrow.triangle.2.circlepath"
+    "cleaner:storage" = "internaldrive"
     "system_settings:search" = "gearshape.2"
     "menu_bar:search" = "menubar.rectangle"
     "screenshot:screen" = "display"
@@ -409,6 +410,25 @@ extension Config {
     [extensions.uninstall]
     enabled = true
     brew = true          # remove an app that a cask installed with Homebrew; false = always the Trash
+
+    # Clean Up Storage (cleaner:storage) lists what takes space and can go, the largest first, and removes what
+    # you choose after a question with the exact size. What an app or tool makes again by itself is deleted, all
+    # else goes to the Trash. Every removal is written to $XDG_DATA_HOME/thyra/cleaner.log.
+    [extensions.cleaner]
+    enabled = true
+    app_caches = true
+    developer_caches = true  # of Homebrew, npm, Go, Xcode…, cleared with their own commands where they have one
+    logs = true              # logs and crash reports of your account
+    old_builds = true        # node_modules, .build and target in projects; never chosen beforehand
+    old_downloads = true     # installers and large files; never chosen beforehand
+    trash = true
+    left_by_old_apps = true  # only shown
+    iphone_backups = true    # only shown
+    projects = ["~/Developer", "~/Projects", "~/Code", "~/src", "~/Repos", "~/Opensource", "~/Work"]   # folders in your home folder searched for old builds
+    days = 60                # days without a change until a build or a download is old
+    leave_alone = []         # folders that are never cleaned, e.g. ["~/Library/Caches/Homebrew"]
+    smallest_mb = 5          # smaller things are not listed
+    large_mb = 500           # downloads of this size are listed whatever they are
 
     # System Settings: system_settings:search searches the panes of System Settings and the options in
     # them, the same ones its own search finds, and opens the one you choose. With nothing typed it lists the panes.

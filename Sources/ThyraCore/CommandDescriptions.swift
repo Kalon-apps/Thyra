@@ -54,6 +54,7 @@ public enum CommandDescriptions {
         "thyra:extensions": "Turn extensions on or off; enable or disable plugins",
 
         "uninstall:applications": "Search apps and review related files before moving them to Trash",
+        "cleaner:storage": "Clean up storage: free disk space by removing caches, logs, old downloads and build folders; cleaner",
         "brew:install": "Install a package or app with Homebrew",
         "brew:uninstall": "Remove a package or app installed with Homebrew",
         "brew:upgrade": "Upgrade all Homebrew packages and apps to their newest versions; update software",

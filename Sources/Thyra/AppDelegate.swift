@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         BluetoothExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), AskExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
         SteamExtension(host: extensionHost), uninstaller,
+        CleanerExtension(host: extensionHost, emptyTrash: { LuaAction.run("macos:empty_trash") }),
     ]
 
     /// Whether apps get the Uninstall action: [extensions.uninstall] is on.

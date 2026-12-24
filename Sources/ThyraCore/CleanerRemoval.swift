@@ -10,6 +10,11 @@ extension Cleaner {
         public var left: String?
     }
 
+    public static let stoppedBefore = "you stopped before it"
+
+    /// Writes one line of its own into the log.
+    public static func note(_ words: String, _ world: World) throws { try Log(world.log).add(words) }
+
     /// Throws only when the log can't be written, before anything is removed.
     /// `progress` hears the number of the thing that is next and what was freed until then.
     public static func clean(_ items: [Item], _ world: World, _ settings: Settings, stop: CleanerStop,
@@ -19,11 +24,11 @@ extension Cleaner {
         for (n, item) in items.enumerated() {
             progress(n, out.reduce(0) { $0 + $1.freed })
             var outcome = Outcome(item: item)
-            if stop.isAsked { outcome.left = "you stopped before it" } else {
+            if stop.isAsked { outcome.left = stoppedBefore } else {
                 do { try remove(item, &outcome, world, settings, log, stop) } catch {
                     outcome.left = switch error {
                     case let trouble as CleanerFiles.Trouble: trouble.words
-                    case is CancellationError: "you stopped before it"
+                    case is CancellationError: stoppedBefore
                     default: (error as NSError).localizedFailureReason ?? error.localizedDescription
                     }
                 }
@@ -120,7 +125,11 @@ extension Cleaner {
 
         private func write(_ what: String, _ bytes: Int64, _ item: Item) throws {
             let name = item.parts.isEmpty ? item.title : "~/" + item.parts.joined(separator: "/")
-            let line = "\(date.string(from: Date()))  \(what), \(size(bytes)): \(name)"
+            try add("\(what), \(size(bytes)): \(name)")
+        }
+
+        func add(_ words: String) throws {
+            let line = "\(date.string(from: Date()))  \(words)"
             let safe = line.unicodeScalars.map { $0 == "\n" ? "\\n" : $0.value < 32 || $0.value == 127 ? "\\u{\(String($0.value, radix: 16))}" : String($0) }.joined()
             try file.write(contentsOf: Data((safe + "\n").utf8))
         }

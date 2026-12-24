@@ -96,7 +96,7 @@ extension Cleaner {
             for entry in (try? list(support)) ?? [] where isFolder(entry.info) {
                 let words = entry.name.split(separator: ".", omittingEmptySubsequences: false)
                 guard words.count >= 3, (2...4).contains(words[0].count), words.allSatisfy({ !$0.isEmpty && !$0.contains(" ") }),
-                      !stays(entry.name), !known.contains(maker(entry.name)) else { continue }
+                      !stays(entry.name), !known.contains(maker(entry.name)), !world.knows(entry.name) else { continue }
                 add(support + [entry.name]) { Item(kind: kind, parts: support + [entry.name], title: entry.name, way: .shown, chosen: false, size: $0) }
             }
 
