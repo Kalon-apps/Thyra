@@ -80,7 +80,7 @@ final class ThyraExtension: LauncherExtension {
         }, onClose: host.backToRoot)
     }
 
-    /// The picture, the version, and whose work Thyra is based on. Enter opens raymarch.
+    /// The picture, the version, and whose work Thyra is based on. Enter opens the source of Thyra.
     var aboutMode: PanelMode {
         PanelMode(name: "about", placeholder: "about Thyra", search: { _ in
             func open(_ link: String) { _ = NSWorkspace.shared.open(URL(string: link)!) }
@@ -91,8 +91,8 @@ final class ThyraExtension: LauncherExtension {
                         AboutView(frame: frame, appearance: a, font: font, info: Bundle.main.infoDictionary ?? [:], resources: Bundle.main.resourceURL)
                     })
                 },
-                launchTitle: "Open raymarch", extraActions: [PanelAction(title: "Open the Source of Thyra", shortcut: nil) { open(Origin.source) }]
-            ) { open(Origin.link) }])
+                launchTitle: "Open the Source of Thyra", extraActions: [PanelAction(title: "Open raymarch", shortcut: nil) { open(Origin.link) }]
+            ) { open(Origin.source) }])
         }, onClose: host.backToRoot, showsDetail: true, detailOnly: true)
     }
 

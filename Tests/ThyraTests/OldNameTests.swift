@@ -8,7 +8,7 @@ import Testing
         "README.md": "whose work Thyra is based on",
         "Sources/ThyraCore/Origin.swift": "the credit, in one place",
         "Sources/ThyraCore/CommandDescriptions.swift": "what the page with the credit is about",
-        "Sources/Thyra/ThyraExtension.swift": "Enter on that page opens the original",
+        "Sources/Thyra/ThyraExtension.swift": "the original can be opened from that page",
         "Sources/ThyraCore/CleanerPlaces.swift": "its files are left alone when caches are cleaned up",
         "scripts/bundle.sh": "the copyright line of the app",
         "Tests/ThyraTests/OldNameTests.swift": "this list",
