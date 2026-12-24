@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import ImageIO
 import ThyraCore
 import Testing
@@ -204,12 +205,12 @@ import Testing
 
     @Test func clipboardThumbnailsMatchScreenScaleAndStaySharpWhenSharperScreenConnects() async throws {
         let fm = FileManager.default
-        let monitor = ClipboardMonitor()
-        let folder = monitor.imageFolder
+        let folder = fm.temporaryDirectory.appendingPathComponent("thyra-test-clips-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        let monitor = ClipboardMonitor(loadKey: nil, imageFolder: folder)
         let name = "thyra-test-thumb-\(UUID().uuidString).png"
         let fileURL = folder.appendingPathComponent(name)
-        defer { try? fm.removeItem(at: fileURL) }
 
         let cg = try #require(IconCache.bitmap(px: 120, space: CGColorSpaceCreateDeviceRGB()) { ctx in
             ctx.setFillColor(CGColor(red: 0.9, green: 0.3, blue: 0.2, alpha: 1))
@@ -243,6 +244,47 @@ import Testing
         // Trimming drops cached thumbnails cleanly and reloads on next request.
         monitor.trimThumbnails(keeping: 0)
         #expect(monitor.thumbnail(clip, points: 24, scale: 3) == nil)
+    }
+
+    @Test func clipboardMonitorUsesInjectedKeySourceAndImageFolderWithoutKeychain() async throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("thyra-test-key-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+
+        let cg = try #require(IconCache.bitmap(px: 48, space: CGColorSpaceCreateDeviceRGB()) { ctx in
+            ctx.setFillColor(CGColor(red: 0.2, green: 0.7, blue: 0.4, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        })
+        let png = try #require(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
+
+        // With loadKey: nil, monitor uses its own folder, never queries Keychain, and reads plaintext PNGs.
+        let plainMonitor = ClipboardMonitor(loadKey: nil, imageFolder: folder)
+        #expect(plainMonitor.imageFolder == folder)
+        #expect(plainMonitor.imageDecryptor() == nil)
+        let plainClip = ClipImage(file: "plain.png", width: 48, height: 48, bytes: png.count)
+        try png.write(to: folder.appendingPathComponent(plainClip.file))
+        var plainReady = false
+        plainMonitor.onThumbnail = { plainReady = true }
+        _ = plainMonitor.thumbnail(plainClip, points: 24, scale: 1)
+        for _ in 0..<100 where !plainReady { try await Task.sleep(for: .milliseconds(15)) }
+        let plainThumb = try #require(plainMonitor.thumbnail(plainClip, points: 24, scale: 1))
+        #expect(Int(plainThumb.size.width) == 24)
+
+        // With an injected key source, encrypted images decrypt using that key and cache it after one call.
+        let testKey = SymmetricKey(size: .bits256)
+        var keyLoads = 0
+        let encMonitor = ClipboardMonitor(loadKey: { keyLoads += 1; return testKey }, imageFolder: folder)
+        let encClip = ClipImage(file: "enc.png", width: 48, height: 48, bytes: png.count)
+        try ClipboardHistory.encrypt(png, using: testKey).write(to: folder.appendingPathComponent(encClip.file))
+        var encReady = false
+        encMonitor.onThumbnail = { encReady = true }
+        _ = encMonitor.thumbnail(encClip, points: 24, scale: 1)
+        for _ in 0..<100 where !encReady { try await Task.sleep(for: .milliseconds(15)) }
+        let encThumb = try #require(encMonitor.thumbnail(encClip, points: 24, scale: 1))
+        #expect(Int(encThumb.size.width) == 24)
+        #expect(encMonitor.imageDecryptor() != nil)
+        #expect(keyLoads == 1)
     }
 
     @Test func systemSettingsModeRebuildIsSubMillisecondRange() {

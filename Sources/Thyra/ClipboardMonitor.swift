@@ -34,11 +34,23 @@ final class ClipboardMonitor {
     private var tiffProvider: TIFFProvider?
     /// Cached 256-bit key from the login keychain, used to encrypt persisted history and images.
     private var encryptionKey: SymmetricKey?
+    /// Where the encryption key comes from; tests pass nil so nothing reaches the Keychain.
+    private let loadKey: (() -> SymmetricKey?)?
+    /// Optional image folder override so tests never touch Thyra's real image folder.
+    private let customImageFolder: URL?
     /// True only after the keychain key was obtained and persisted history was loaded cleanly.
     /// While false, disk writes and image pruning are skipped so existing encrypted history stays intact.
     private var persistenceReady = false
     nonisolated private static let keychainService = "Thyra Clipboard"
     nonisolated private static let keychainAccount = "clipboard-history"
+
+    init(history: ClipboardHistory = ClipboardHistory(limit: 1),
+         loadKey: (() -> SymmetricKey?)? = { Keychain.symmetricKey(service: keychainService, account: keychainAccount) },
+         imageFolder: URL? = nil) {
+        self.history = history
+        self.loadKey = loadKey
+        self.customImageFolder = imageFolder
+    }
 
     /// When the keychain last refused the key. Until `keyRetryAfter` passes, `key()` does not ask again,
     /// so thumbnails and pastes do not query a locked keychain each time. Opening clipboard:history asks at once.
@@ -47,8 +59,9 @@ final class ClipboardMonitor {
 
     private func key() -> SymmetricKey? {
         if let encryptionKey { return encryptionKey }
+        guard let loadKey else { return nil }
         if let keyFailedAt, Date().timeIntervalSince(keyFailedAt) < Self.keyRetryAfter { return nil }
-        let loaded = Keychain.symmetricKey(service: Self.keychainService, account: Self.keychainAccount)
+        let loaded = loadKey()
         if loaded == nil {
             if keyFailedAt == nil { NSLog("thyra: could not access keychain for clipboard encryption") }
             keyFailedAt = Date()
@@ -92,7 +105,7 @@ final class ClipboardMonitor {
     nonisolated private static let maxImageBytes = 25_000_000
 
     /// Folder for newly captured images: only uses the persisted folder when persistence is active and ready.
-    var imageFolder: URL { ClipboardHistory.imageFolder(persist: persist && persistenceReady) }
+    var imageFolder: URL { customImageFolder ?? ClipboardHistory.imageFolder(persist: persist && persistenceReady) }
 
     func imageURL(_ image: ClipImage) -> URL { imageFolder.appendingPathComponent(image.file) }
 
