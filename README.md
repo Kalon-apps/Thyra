@@ -79,6 +79,12 @@ return thyra.query:lower():gsub("[^a-z0-9]+", "-"):gsub("^%-", ""):gsub("%-$", "
 There are [more examples](examples/lua/), the [built-in modules](plugins/), and a
 [reference](docs/reference.md) with everything a command can do.
 
+## Family
+
+Thyra works alone, and together with [Kalon](https://github.com/Kalon-apps/Kalon), the status bar,
+[Galene](https://github.com/Kalon-apps/Galene), the window manager, and
+[Theke](https://github.com/Kalon-apps/Theke), the file manager.
+
 ## Where it comes from
 
 Thyra is based on [raymarch](https://github.com/SylvanFranklin/raymarch) by Sylvan Franklin, and most of
