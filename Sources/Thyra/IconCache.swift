@@ -1,5 +1,4 @@
 import AppKit
-import ImageIO
 import os
 
 /// App icons rendered once at row size into a single read-only mmap-backed raw BGRA atlas on disk
@@ -322,11 +321,6 @@ final class IconCache: @unchecked Sendable {
     /// Loads or renders a non-atlas icon (files, folders, or brand-new apps before preload finishes).
     /// Persists raw pre-converted BGRA pixels on disk and reloads them via read-only mmap so restarts
     /// and 128-entry evictions reload in ~10 us with zero dirty pixel memory.
-    func loadAdHoc(path: String, points: CGFloat, scale: CGFloat, space: CGColorSpace) -> CGImage? {
-        let key = Key(path: path, px: Int((points * scale).rounded()), space: Int(CFHash(space)))
-        return adHocIcon(key, space: space)
-    }
-
     private func adHocIcon(_ key: Key, space: CGColorSpace) -> CGImage? {
         if let hit = cachedOrAtlas(key, space: space) { return hit }
         let px = key.px

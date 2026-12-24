@@ -400,10 +400,10 @@ final class RowView: NSView {
         return l
     }
 
-    private func drawLeft(_ l: Layout, in ctx: CGContext, scale: CGFloat, ontoClear: Bool) {
+    private func drawLeft(_ l: Layout, in ctx: CGContext, scale: CGFloat) {
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         if let image = content.image, !content.busy {
-            drawIcon(image, in: iconFrame, ctx: ctx, scale: scale, ontoClear: ontoClear)
+            drawIcon(image, in: iconFrame, ctx: ctx, scale: scale)
         }
         if let title = l.title {
             ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
@@ -412,33 +412,39 @@ final class RowView: NSView {
         drawAliases(l, in: ctx)
     }
 
-    /// Each alias in a small filled box with rounded corners, after the title; those that don't fit are left out.
-    private func drawAliases(_ l: Layout, in ctx: CGContext) {
+    /// Walks every alias box that fits after the title, yielding its box frame and shaped line.
+    private func forEachAlias(_ l: Layout, _ body: (CGRect, LineCache.Line) -> Void) {
         guard !content.aliases.isEmpty else { return }
         let h = style.aliasHeight, y = ((style.rowHeight - h) / 2).rounded(), end = l.leftWidth - 2
         var x = l.aliasX
         for alias in content.aliases {
-            let w = style.aliasWidth(alias)
+            let line = style.lines.line(alias, style: style.alias)
+            let w = ceil(line.width) + style.aliasInset * 2
             x += style.aliasGap
             guard x + w <= end else { break }
-            ctx.setFillColor(style.aliasFill)
-            ctx.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: 4, cornerHeight: 4, transform: nil))
-            ctx.fillPath()
-            ctx.textPosition = CGPoint(x: x + style.aliasInset, y: style.aliasBaseline)
-            CTLineDraw(style.lines.line(alias, style: style.alias).line, ctx)
+            body(CGRect(x: x, y: y, width: w, height: h), line)
             x += w
         }
     }
 
+    /// Each alias in a small filled box with rounded corners, after the title; those that don't fit are left out.
+    private func drawAliases(_ l: Layout, in ctx: CGContext) {
+        forEachAlias(l) { box, line in
+            ctx.setFillColor(style.aliasFill)
+            ctx.addPath(CGPath(roundedRect: box, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            ctx.fillPath()
+            ctx.textPosition = CGPoint(x: box.minX + style.aliasInset, y: style.aliasBaseline)
+            CTLineDraw(line.line, ctx)
+        }
+    }
+
     /// Centered in the icon's square on whole pixels and at its own size, so it is copied as it is.
-    private func drawIcon(_ image: CGImage, in frame: NSRect, ctx: CGContext, scale: CGFloat, ontoClear: Bool) {
+    private func drawIcon(_ image: CGImage, in frame: NSRect, ctx: CGContext, scale: CGFloat) {
         let w = CGFloat(image.width) / scale, h = CGFloat(image.height) / scale
         let x = ((frame.midX - w / 2) * scale).rounded() / scale, y = ((frame.midY - h / 2) * scale).rounded() / scale
         ctx.saveGState()
         ctx.translateBy(x: x, y: y + h)
         ctx.scaleBy(x: 1, y: -1)
-        // With nothing under the row yet, the icon's pixels replace what is there instead of blending over it.
-        if ontoClear { ctx.setBlendMode(.copy) }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         ctx.restoreGState()
     }
@@ -549,21 +555,11 @@ final class RowView: NSView {
             var maxX = max(l.leftWidth, drawX + titleLine.inkMaxX + 2)
             var minY = floor(style.titleBaseline - titleLine.inkMaxY - 2)
             var maxY = ceil(style.titleBaseline - titleLine.inkMinY + 2)
-            if !content.aliases.isEmpty {
-                let aliasTop = ((style.rowHeight - style.aliasHeight) / 2).rounded()
-                let end = l.leftWidth - 2
-                var ax = l.aliasX
-                for alias in content.aliases {
-                    let al = style.lines.line(alias, style: style.alias)
-                    let aw = ceil(al.width) + style.aliasInset * 2
-                    ax += style.aliasGap
-                    guard ax + aw <= end else { break }
-                    minY = min(minY, aliasTop - 1, floor(style.aliasBaseline - al.inkMaxY - 2))
-                    maxY = max(maxY, aliasTop + style.aliasHeight + 1, ceil(style.aliasBaseline - al.inkMinY + 2))
-                    minX = min(minX, ax + style.aliasInset + al.inkMinX - 2)
-                    maxX = max(maxX, ax + style.aliasInset + al.inkMaxX + 2)
-                    ax += aw
-                }
+            forEachAlias(l) { box, al in
+                minY = min(minY, box.minY - 1, floor(style.aliasBaseline - al.inkMaxY - 2))
+                maxY = max(maxY, box.maxY + 1, ceil(style.aliasBaseline - al.inkMinY + 2))
+                minX = min(minX, box.minX + style.aliasInset + al.inkMinX - 2)
+                maxX = max(maxX, box.minX + style.aliasInset + al.inkMaxX + 2)
             }
             let titleX = max(0, (minX * scale).rounded(.down) / scale)
             let titleRight = min(bounds.width, (maxX * scale).rounded(.up) / scale)
@@ -673,7 +669,7 @@ final class RowView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let scale = window?.backingScaleFactor ?? 2, l = layout(scale: scale)
-        drawLeft(l, in: ctx, scale: scale, ontoClear: false)
+        drawLeft(l, in: ctx, scale: scale)
         drawRight(l, in: ctx)
     }
 }

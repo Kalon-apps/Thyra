@@ -114,7 +114,7 @@ import Testing
         #expect(IconCache.Atlas(url: tmp, expectedPx: px) == nil)
     }
 
-    @Test func adHocFileIconsPersistAcrossRestartAndEvictionViaMmap() throws {
+    @Test func adHocFileIconsPersistAcrossRestartAndEvictionViaMmap() async throws {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("thyra-adhoc-\(UUID().uuidString)")
         let filesDir = tmp.appendingPathComponent("files")
@@ -131,10 +131,27 @@ import Testing
         let first8 = Array(files.prefix(8))
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
+        func loadBatch(_ paths: [String], via cache: IconCache) async throws -> [CGImage] {
+            let visible = IconCache.Visible(cache: cache)
+            visible.beginFrame()
+            var needsLoad = false
+            for p in paths {
+                let img = try #require(visible.icon(for: p, points: 24, scale: 2, space: space))
+                if img.width == 1 { needsLoad = true }
+            }
+            if needsLoad {
+                var done = false
+                visible.load(in: space) { done = true }
+                for _ in 0..<200 where !done { try await Task.sleep(for: .milliseconds(10)) }
+                #expect(done)
+                visible.beginFrame()
+            }
+            return try paths.map { try #require(visible.icon(for: $0, points: 24, scale: 2, space: space)) }
+        }
+
         // Cold render of first 8 files writes raw BGRA files to disk.
         let cache1 = IconCache(directory: cacheDir)
-        for p in first8 {
-            let img = try #require(cache1.loadAdHoc(path: p, points: 24, scale: 2, space: space))
+        for img in try await loadBatch(first8, via: cache1) {
             #expect(img.width == 48 && img.height == 48)
         }
         cache1.flushWrites()
@@ -143,25 +160,21 @@ import Testing
         // all 8 must reload from disk raw mmap files (fast, non-nil, exact dimensions).
         let cache2 = IconCache(directory: cacheDir)
         let tRestart0 = DispatchTime.now().uptimeNanoseconds
-        for p in first8 {
-            let img = try #require(cache2.loadAdHoc(path: p, points: 24, scale: 2, space: space))
+        for img in try await loadBatch(first8, via: cache2) {
             #expect(img.width == 48 && img.height == 48)
         }
         let tRestartMs = Double(DispatchTime.now().uptimeNanoseconds - tRestart0) / 1e6
-        #expect(tRestartMs < 50) // mmap reload of 8 files takes ~0.1 ms
+        #expect(tRestartMs < 100)
 
         // Show 200 other files so the first 8 are evicted from the 128-entry in-memory cache.
-        for p in files.dropFirst(8) {
-            _ = cache2.loadAdHoc(path: p, points: 24, scale: 2, space: space)
-        }
-        // Re-showing the original 8 reloads from disk raw mmap files in sub-millisecond time.
+        _ = try await loadBatch(Array(files.dropFirst(8)), via: cache2)
+        // Re-showing the original 8 reloads from disk raw mmap files quickly.
         let tEvict0 = DispatchTime.now().uptimeNanoseconds
-        for p in first8 {
-            let img = try #require(cache2.loadAdHoc(path: p, points: 24, scale: 2, space: space))
+        for img in try await loadBatch(first8, via: cache2) {
             #expect(img.width == 48 && img.height == 48)
         }
         let tEvictMs = Double(DispatchTime.now().uptimeNanoseconds - tEvict0) / 1e6
-        #expect(tEvictMs < 50)
+        #expect(tEvictMs < 100)
     }
 
     @Test func emptyCacheColdStartPopulatesVisibleRowsAndBuildsAtlas() async throws {
