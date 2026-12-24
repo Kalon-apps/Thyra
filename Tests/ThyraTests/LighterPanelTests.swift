@@ -287,6 +287,85 @@ import Testing
         #expect(keyLoads == 1)
     }
 
+    @Test func clipboardThumbnailsScrollPast64WithoutEvictionLoop() async throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("thyra-test-80-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+
+        let cg = try #require(IconCache.bitmap(px: 96, space: CGColorSpace(name: CGColorSpace.sRGB)!) { ctx in
+            ctx.setFillColor(CGColor(red: 0.3, green: 0.5, blue: 0.8, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 96, height: 96))
+        })
+        let png = try #require(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
+        let clips = (0..<80).map { ClipImage(file: "img-\($0).png", width: 96, height: 96, bytes: png.count) }
+        for clip in clips { try png.write(to: folder.appendingPathComponent(clip.file)) }
+
+        let entries = clips.map { ClipEntry(image: $0, date: Date(), source: nil, sourcePath: nil) }
+        let monitor = ClipboardMonitor(history: ClipboardHistory(limit: 200, entries: entries), loadKey: nil, imageFolder: folder)
+
+        var top = 0
+        var calls = 0
+        func refresh() {
+            for i in top..<min(80, top + 10) {
+                _ = monitor.thumbnail(clips[i], points: 27, scale: 2)
+            }
+        }
+        monitor.onThumbnail = {
+            calls += 1
+            refresh()
+        }
+
+        // Scroll through all 80 images in 10-row windows, as the launcher panel does.
+        for t in stride(from: 0, through: 70, by: 5) {
+            top = t
+            refresh()
+            for _ in 0..<25 {
+                let ready = (top..<min(80, top + 10)).allSatisfy { monitor.thumbnail(clips[$0], points: 27, scale: 2) != nil }
+                if ready { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        // At the end of the list, all 10 visible rows must have pictures and callbacks must stop.
+        try await Task.sleep(for: .milliseconds(150))
+        let callsAtRest = calls
+        try await Task.sleep(for: .milliseconds(250))
+        let shownAtEnd = (70..<80).filter { monitor.thumbnail(clips[$0], points: 27, scale: 2) != nil }.count
+        let extraCalls = calls - callsAtRest
+        #expect(shownAtEnd == 10, "Expected all 10 visible rows at the end to have thumbnails, got \(shownAtEnd)")
+        #expect(extraCalls == 0, "Expected 0 extra onThumbnail calls once settled, got \(extraCalls)")
+
+        // Jumping back to rows 12..<22 (where 16..<22 are oldest in cache and currently on show)
+        // must load 12..<16 without evicting 16..<22 or triggering a refresh loop.
+        top = 12
+        refresh()
+        for _ in 0..<25 {
+            if (12..<22).allSatisfy({ monitor.thumbnail(clips[$0], points: 27, scale: 2) != nil }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        let backCalls = calls
+        try await Task.sleep(for: .milliseconds(150))
+        let shownBack = (12..<22).filter { monitor.thumbnail(clips[$0], points: 27, scale: 2) != nil }.count
+        #expect(shownBack == 10)
+        #expect(calls == backCalls)
+
+        // Idle trim with preferNewest: true keeps the newest history images warm first.
+        top = 0
+        refresh()
+        for _ in 0..<25 {
+            if (0..<10).allSatisfy({ monitor.thumbnail(clips[$0], points: 27, scale: 2) != nil }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        monitor.onThumbnail = {}
+        try await Task.sleep(for: .milliseconds(50))
+        monitor.trimThumbnails(keeping: 16, preferNewest: true)
+        let newestKept = (0..<10).filter { monitor.thumbnail(clips[$0], points: 27, scale: 2) != nil }.count
+        #expect(newestKept == 10)
+        #expect(monitor.thumbnail(clips[79], points: 27, scale: 2) == nil)
+    }
+
     @Test func systemSettingsModeRebuildIsSubMillisecondRange() {
         let entries = SystemSettings.load()
         let index = SystemSettings.Index(entries)

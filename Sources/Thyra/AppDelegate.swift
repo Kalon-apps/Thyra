@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.onIdleCleanup = { [weak self] in
             guard let self else { return }
             self.catalogStore?.rows.made.removeAll(keepingCapacity: false)
-            self.clipboard.monitor.trimThumbnails(keeping: 16)
+            self.clipboard.monitor.trimThumbnails(keeping: 16, preferNewest: true)
         }
         // Talking to the login item service can take a while; it need not hold up the first open.
         let launchAtLogin = config.launchAtLogin

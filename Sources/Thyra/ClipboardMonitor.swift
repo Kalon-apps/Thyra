@@ -274,7 +274,10 @@ final class ClipboardMonitor {
             thumbnailsAsked.removeAll(keepingCapacity: false)
             thumbnailEdge = edge
         }
-        if let hit = thumbnails[image.file] { return hit }
+        if let hit = thumbnails[image.file] {
+            touchThumbnail(image.file)
+            return hit
+        }
         // One that is being made, or could not be made, is not started again.
         guard thumbnailsAsked.insert(image.file).inserted else { return nil }
         let url = imageURL(image), file = image.file, encKey = key()
@@ -286,10 +289,8 @@ final class ClipboardMonitor {
                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return }
             await MainActor.run {
                 guard edge >= self.thumbnailEdge else { return }
-                if self.thumbnails[file] == nil {
-                    self.thumbnailOrder.append(file)
-                }
                 self.thumbnails[file] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                self.touchThumbnail(file)
                 self.thumbnailsAsked.remove(file)
                 self.trimThumbnails(keeping: Self.maxThumbnails)
                 self.onThumbnail()
@@ -298,13 +299,32 @@ final class ClipboardMonitor {
         return nil
     }
 
-    /// Drops cached thumbnails beyond `maxCount`, keeping the newest clipboard history images warm first.
-    func trimThumbnails(keeping maxCount: Int) {
+    private func touchThumbnail(_ file: String) {
+        if thumbnailOrder.last == file { return }
+        if let i = thumbnailOrder.firstIndex(of: file) { thumbnailOrder.remove(at: i) }
+        thumbnailOrder.append(file)
+    }
+
+    /// Drops cached thumbnails beyond `maxCount`. At the live cap (`preferNewest == false`), drops the
+    /// oldest made/used thumbnails so neither the one just made nor rows currently on show are evicted.
+    /// On idle trim (`preferNewest == true`), keeps the newest clipboard history images warm first.
+    func trimThumbnails(keeping maxCount: Int, preferNewest: Bool = false) {
         let keep = max(0, maxCount)
         guard thumbnails.count > keep else { return }
         if keep == 0 {
             thumbnails.removeAll(keepingCapacity: false)
             thumbnailOrder.removeAll(keepingCapacity: false)
+            return
+        }
+        var excess = thumbnails.count - keep
+        if !preferNewest {
+            var removed = 0
+            while excess > 0, removed < thumbnailOrder.count {
+                let key = thumbnailOrder[removed]
+                removed += 1
+                if thumbnails.removeValue(forKey: key) != nil { excess -= 1 }
+            }
+            if removed > 0 { thumbnailOrder.removeFirst(removed) }
             return
         }
         var pinned = Set<String>()
@@ -314,7 +334,6 @@ final class ClipboardMonitor {
                 if pinned.count == keep { break }
             }
         }
-        var excess = thumbnails.count - keep
         if excess > 0 {
             var remaining: [String] = []
             remaining.reserveCapacity(thumbnailOrder.count)
