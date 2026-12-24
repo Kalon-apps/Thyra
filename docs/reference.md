@@ -11,8 +11,32 @@
 | Send to Phone | `[extensions.taildrop]` | Select a file or PDF and press `⌘D` to send it to your phone with Taildrop. |
 | Devices | `bluetooth:devices`, `wifi:join` | Connect a paired device or join a network. |
 | App removal | `[extensions.uninstall]` | Select an app and press `⌘X`. Or run **Uninstall Applications** to look for one. Review its files before removal: they are kept unless you select them. |
+| Storage | `cleaner:storage` | See what takes space and remove what you choose. See [Clean Up Storage](#clean-up-storage). |
 | Words | `words:dictionary`, `words:synonym_search` | Look up definitions or synonyms in the macOS dictionaries. Press Enter to copy a result. |
 | Semantic search | `[extensions.semantic]` | Find an app or command by meaning with a local embeddings server. |
+
+### Clean Up Storage
+
+Type `clean`. The list shows what can go, the largest first, while the sizes are still being measured. `Return` opens
+a kind; there it takes a line out or in, and `⌘Return` shows it in Finder. The first line asks once, with the number
+and the size. `Escape` goes a step back, and stops a removal that is under way.
+
+| Kind | How it goes | Chosen for you |
+| --- | --- | --- |
+| Caches of apps | Well-known ones are deleted, all others go to the Trash. A running app keeps its cache. | Yes |
+| Caches of developer tools | With the tool's own command, else deleted. Homebrew also removes versions it has replaced. | Yes, except test browsers |
+| Logs and crash reports | To the Trash | Yes |
+| `node_modules`, `.build` and `target` of projects untouched for 60 days | To the Trash | No |
+| Installers and large files in Downloads older than 60 days | To the Trash | No |
+| Trash | Emptied by Finder, after its own question | No |
+| Folders of apps that are gone, iPhone backups | Only shown | |
+
+- Only the places in this table can be cleaned. No setting adds others, and links are never followed.
+- Everything is checked again right before it goes. What changed or is in use by then stays, and the result says why.
+- A cache that also holds sign-ins, cookies or unsaved work isn't listed.
+- Every removal is written to `$XDG_DATA_HOME/thyra/cleaner.log` (`~/.local/share` by default).
+- macOS guards Downloads, the Trash and iPhone backups. Without Full Disk Access the list says so and asks for nothing.
+- `[extensions.cleaner]` switches kinds off, names your project folders, and lists folders to leave alone.
 
 ## What the search lists
 

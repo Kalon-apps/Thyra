@@ -8,6 +8,7 @@ press `Return`. *Thyra* is Greek for door.
 - **Remembers** what you copied, encrypted on disk.
 - **Answers** sums and looks up words; with one switch also dates, units and currencies.
 - **Removes** apps together with the files they leave behind, after you have seen the list.
+- **Cleans up** caches, logs, old builds and downloads: you see the sizes, choose, and are asked once.
 - **Grows** with your own commands: one Lua file or one line of shell each.
 
 It finds what you meant: `actmon` is Activity Monitor, and `teams` doesn't bring up everything that
