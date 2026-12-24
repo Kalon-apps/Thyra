@@ -196,6 +196,8 @@ final class IconCache: @unchecked Sendable {
         var atlases: [AtlasKey: Atlas] = [:]
         /// Tracks atlas keys we already checked on disk so missing files aren't re-stat'd on every row.
         var checkedAtlases: Set<AtlasKey> = []
+        /// Keys whose atlas entry had a stale mtime on first lookup (treated as missing until preload refreshes).
+        var staleAtlasKeys: Set<Key> = []
         /// Temporary store for icons rendered during a cold-cache preload so each icon is available
         /// immediately as soon as it finishes, then cleared once the mmap atlas is written and swapped in.
         var preloading: [Key: CGImage] = [:]
@@ -273,29 +275,45 @@ final class IconCache: @unchecked Sendable {
     }
 
     /// Fast synchronous lookup: checks cached wrappers, in-flight cold preload icons, ad-hoc icons,
-    /// and read-only mmap atlas slices (~1 us, 0 dirty pixel bytes).
+    /// and read-only mmap atlas slices (~1 us, 0 dirty pixel bytes). Compares the app's mtime once
+    /// when an icon is first taken from an atlas; a changed mtime is treated as missing.
     private func cachedOrAtlas(_ key: Key, space: CGColorSpace) -> CGImage? {
         let aKey = AtlasKey(px: key.px, space: key.space)
-        let first = state.withLockUnchecked { s -> (CGImage?, Bool) in
-            if let hit = s.atlasWrappers[key] ?? s.preloading[key] ?? s.adHoc[key] { return (hit, true) }
-            if let atlas = s.atlases[aKey] {
-                if let img = atlas.image(for: key.path, space: space) {
-                    s.atlasWrappers[key] = img
-                    return (img, true)
-                }
-                return (nil, true)
-            }
-            return (nil, s.checkedAtlases.contains(aKey))
+        enum Lookup {
+            case hit(CGImage)
+            case miss
+            case checkAtlas(Atlas)
+            case loadAtlas
         }
-        if let hit = first.0 { return hit }
-        if first.1 { return nil }
-        // First lookup for this (px, space): map the atlas file once if it exists on disk.
-        let loaded = Atlas(url: atlasURL(px: key.px, space: space), expectedPx: key.px)
+        let first: Lookup = state.withLockUnchecked { s in
+            if let hit = s.atlasWrappers[key] ?? s.preloading[key] ?? s.adHoc[key] { return .hit(hit) }
+            if s.staleAtlasKeys.contains(key) { return .miss }
+            if let atlas = s.atlases[aKey] { return .checkAtlas(atlas) }
+            return s.checkedAtlases.contains(aKey) ? .miss : .loadAtlas
+        }
+        let atlas: Atlas
+        switch first {
+        case .hit(let img): return img
+        case .miss: return nil
+        case .checkAtlas(let existing): atlas = existing
+        case .loadAtlas:
+            let loaded = Atlas(url: atlasURL(px: key.px, space: space), expectedPx: key.px)
+            let resolved: Atlas? = state.withLockUnchecked { s in
+                s.checkedAtlases.insert(aKey)
+                if let loaded, s.atlases[aKey] == nil { s.atlases[aKey] = loaded }
+                return s.atlases[aKey]
+            }
+            guard let resolved else { return nil }
+            atlas = resolved
+        }
+        guard let entry = atlas.entries[key.path] else { return nil }
+        if entry.mtime != Self.mtime(of: key.path) {
+            state.withLockUnchecked { _ = $0.staleAtlasKeys.insert(key) }
+            return nil
+        }
+        guard let img = atlas.image(for: key.path, space: space) else { return nil }
         return state.withLockUnchecked { s in
-            s.checkedAtlases.insert(aKey)
-            if let loaded, s.atlases[aKey] == nil { s.atlases[aKey] = loaded }
-            if let hit = s.atlasWrappers[key] ?? s.preloading[key] ?? s.adHoc[key] { return hit }
-            guard let atlas = s.atlases[aKey], let img = atlas.image(for: key.path, space: space) else { return nil }
+            if let existing = s.atlasWrappers[key] { return existing }
             s.atlasWrappers[key] = img
             return img
         }
@@ -425,6 +443,7 @@ final class IconCache: @unchecked Sendable {
                         state.withLockUnchecked { s in
                             s.atlases[aKey] = fresh
                             s.checkedAtlases.insert(aKey)
+                            s.staleAtlasKeys = s.staleAtlasKeys.filter { $0.px != px || $0.space != spaceHash }
                             s.preloading.removeAll(keepingCapacity: false)
                             for p in updatedPaths {
                                 let k = Key(path: p, px: px, space: spaceHash)

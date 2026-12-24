@@ -366,6 +366,74 @@ import Testing
         #expect(monitor.thumbnail(clips[79], points: 27, scale: 2) == nil)
     }
 
+    @Test func secondDisplayRefreshesUpdatedAppIconWhenOnlyOneScaleWasPreloaded() async throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("thyra-second-display-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let app = tmp.appendingPathComponent("Demo.app")
+        try fm.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
+        func install(hue: CGFloat, date: Date) {
+            let img = NSImage(size: NSSize(width: 256, height: 256), flipped: false) { r in
+                NSColor(hue: hue, saturation: 1, brightness: 1, alpha: 1).setFill()
+                r.fill()
+                return true
+            }
+            _ = NSWorkspace.shared.setIcon(img, forFile: app.path)
+            try? fm.setAttributes([.modificationDate: date], ofItemAtPath: app.path)
+        }
+        func bytes(_ img: CGImage?) -> [UInt8] {
+            (img?.dataProvider?.data as Data?).map(Array.init) ?? []
+        }
+        func loadViaVisible(_ cache: IconCache, scale: CGFloat) async throws -> CGImage {
+            let v = IconCache.Visible(cache: cache)
+            v.beginFrame()
+            let initial = try #require(v.icon(for: app.path, points: 27, scale: scale, space: space))
+            if initial.width > 1 { return initial }
+            var done = false
+            v.load(in: space) { done = true }
+            for _ in 0..<100 where !done { try await Task.sleep(for: .milliseconds(15)) }
+            #expect(done)
+            v.beginFrame()
+            return try #require(v.icon(for: app.path, points: 27, scale: scale, space: space))
+        }
+
+        // Warm both scales before the app updates.
+        let cacheDir = tmp.appendingPathComponent("cache")
+        install(hue: 0.0, date: Date(timeIntervalSinceNow: -1000))
+        IconCache(directory: cacheDir).preload([app.path], points: 27, scale: 2, space: space)
+        IconCache(directory: cacheDir).preload([app.path], points: 27, scale: 1, space: space)
+
+        // Update the app icon and mtime, then start a new cache that only preloads scale 2.
+        install(hue: 0.5, date: Date())
+        let cache = IconCache(directory: cacheDir)
+        cache.preload([app.path], points: 27, scale: 2, space: space)
+
+        let fresh = IconCache(directory: tmp.appendingPathComponent("fresh"))
+        let want2 = bytes(try await loadViaVisible(fresh, scale: 2))
+        let want1 = bytes(try await loadViaVisible(fresh, scale: 1))
+
+        // Scale 2 was preloaded and serves the updated icon immediately.
+        let v2 = IconCache.Visible(cache: cache)
+        v2.beginFrame()
+        let got2 = try #require(v2.icon(for: app.path, points: 27, scale: 2, space: space))
+        #expect(bytes(got2) == want2)
+
+        // Scale 1 has a stale atlas entry: lookup must treat it as missing, then load the updated icon.
+        let v1 = IconCache.Visible(cache: cache)
+        v1.beginFrame()
+        let first1 = try #require(v1.icon(for: app.path, points: 27, scale: 1, space: space))
+        #expect(first1.width == 1, "Stale atlas entry on second display must be treated as missing")
+        var loaded1 = false
+        v1.load(in: space) { loaded1 = true }
+        for _ in 0..<100 where !loaded1 { try await Task.sleep(for: .milliseconds(15)) }
+        #expect(loaded1)
+        v1.beginFrame()
+        let got1 = try #require(v1.icon(for: app.path, points: 27, scale: 1, space: space))
+        #expect(bytes(got1) == want1)
+    }
+
     @Test func systemSettingsModeRebuildIsSubMillisecondRange() {
         let entries = SystemSettings.load()
         let index = SystemSettings.Index(entries)
