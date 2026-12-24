@@ -4,7 +4,7 @@ TESTFLAGS := -Xswiftc -F -Xswiftc $(FW) -Xlinker -F -Xlinker $(FW) -Xlinker -rpa
 	-Xlinker -rpath -Xlinker $(FW)/../usr/lib \
 	-Xswiftc -plugin-path -Xswiftc $(shell xcode-select -p)/usr/lib/swift/host/plugins/testing
 
-.PHONY: build setup run test bench check app install icon watch uninstall
+.PHONY: build setup run test bench check app install watch uninstall
 build:
 	swift build -c release
 setup:      # check out the pinned Lua source
@@ -21,9 +21,6 @@ app:        # build .build/Thyra.app
 	scripts/bundle.sh
 install:    # build, replace /Applications/Thyra.app and restart it
 	scripts/install.sh
-icon:       # draw assets/AppIcon.icns again
-	swift scripts/draw-icon.swift .build/AppIcon.iconset
-	iconutil -c icns -o assets/AppIcon.icns .build/AppIcon.iconset
 watch:      # reinstall on every source change
 	scripts/watch.sh
 uninstall:

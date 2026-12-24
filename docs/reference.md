@@ -258,5 +258,4 @@ Run `make setup` in each new worktree to check out the pinned Lua library.
 | `make check` | Validate the config and print its path. |
 | `make test`, `make bench` | Run tests or measure launcher performance on your Mac. |
 | `make install` | Build, install to `/Applications` and restart. |
-| `make icon` | Draw the app icon again from `scripts/draw-icon.swift`. |
 | `make watch` | Reinstall after source changes. |
