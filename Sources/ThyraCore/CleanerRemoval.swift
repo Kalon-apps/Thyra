@@ -40,7 +40,7 @@ extension Cleaner {
     }
 
     private static func remove(_ item: Item, _ outcome: inout Outcome, _ world: World, _ settings: Settings, _ log: Log, _ stop: CleanerStop) throws {
-        if let why = refusal(item.parts, item.way, settings, home: world.home) ?? held(item.parts, world) { return outcome.left = why }
+        if let why = refusal(item.parts, item.way, settings, home: world.home) ?? held(item, world) { return outcome.left = why }
         if item.way == .tool(CleanerTools.docker) {
             guard let call = CleanerTools.dockerCall(["builder", "prune", "--all", "--force"], world) else { return outcome.left = "Docker does not run any more" }
             try log.begin(item)

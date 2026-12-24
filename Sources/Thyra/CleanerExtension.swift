@@ -8,6 +8,8 @@ import ThyraCore
 @MainActor
 final class CleanerExtension: LauncherExtension {
     static let id = "cleaner"
+    /// How long a question waits before it takes an answer.
+    static var pause: TimeInterval = 0.5
     private let host: ExtensionHost
     private let emptyTrash: () -> Void
     private let world: @MainActor () -> Cleaner.World
@@ -130,7 +132,7 @@ final class CleanerExtension: LauncherExtension {
     private static func words(_ kind: Cleaner.Kind) -> (title: String, about: String, symbol: String) {
         switch kind {
         case .apps: ("App caches", "Apps make them again", "square.stack.3d.up")
-        case .developer: ("Developer caches", "Loaded or built again when needed", "hammer")
+        case .developer: ("Developer caches", "Downloaded or built again", "hammer")
         case .logs: ("Logs", "Old notes of apps, to the Trash", "doc.text")
         case .builds: ("Old builds", "The next build makes them again", "shippingbox")
         case .downloads: ("Old downloads", "You choose, to the Trash", "arrow.down.circle")
@@ -171,7 +173,9 @@ final class CleanerExtension: LauncherExtension {
             var rows: [(id: String, item: PanelItem)] = []
             for (kind, items) in Swift.Dictionary(grouping: s.items, by: \.kind).sorted(by: { (Self.total($0.value), $1.key.rawValue) > (Self.total($1.value), $0.key.rawValue) }) {
                 let words = Self.words(kind)
-                let size = Cleaner.size(Self.total(items)) + (s.pending.contains(kind) ? "…" : "")
+                let held = Self.total(items.filter { $0.held != nil }), free = Self.total(items) - held
+                let size = (free > 0 || held == 0 ? Cleaner.size(free) + (held > 0 ? ", " : "") : "") + (held > 0 ? Cleaner.size(held) + " in use" : "")
+                    + (s.pending.contains(kind) ? "…" : "")
                 rows.append((kind.rawValue, Self.row(words.title, words.symbol, "\(words.about) · \(size)") { [weak self] in
                     guard let self else { return }
                     kind == .trash ? askToEmpty() : host.show(kindMode(kind), "")
@@ -239,7 +243,7 @@ final class CleanerExtension: LauncherExtension {
         // Where everything goes to the Trash, the first row says so.
         if item.kind == .apps || item.kind == .developer, item.way == .trash, item.held == nil { parts.append("to the Trash") }
         let label = (parts + [size]).filter { !$0.isEmpty }.joined(separator: " · ")
-        let symbol = item.way == .shown ? "folder" : item.held != nil ? "pause.circle" : chosen ? "checkmark.circle.fill" : "circle"
+        let symbol = item.way == .shown ? "folder" : item.held != nil ? "pause.circle" : chosen ? "checkmark.circle" : "circle"
         var made = Self.row(item.title, symbol, label) { [weak self] in
             guard let self, item.way != .shown, item.held == nil else { return }
             if chosen { s.chosen.remove(item.id) } else { s.chosen.insert(item.id) }
@@ -257,6 +261,12 @@ final class CleanerExtension: LauncherExtension {
 
     // MARK: The question
 
+    /// The answer to a question that was only just shown is a double click or a hurried key, and does nothing.
+    private static func unhurried(_ action: @escaping () -> Void) -> () -> Void {
+        let shown = ProcessInfo.processInfo.systemUptime
+        return { if ProcessInfo.processInfo.systemUptime - shown >= pause { action() } }
+    }
+
     private func questionMode(_ items: [Cleaner.Item], back: @escaping () -> Void) -> PanelMode {
         let trash = items.filter { $0.way == .trash }
         let own = items.filter { if case .tool = $0.way { true } else { false } }
@@ -265,7 +275,7 @@ final class CleanerExtension: LauncherExtension {
             some.isEmpty ? [] : [Self.row("\(some.count) \(some.count == 1 ? one : many)", symbol, note + " · " + Cleaner.size(Self.total(some)))]
         }
         let title = "Remove \(Self.things(items.count)), \(Cleaner.size(Self.total(items)))?"
-        var rows = [Self.row(title, "questionmark.circle", "Return removes · Escape goes back") { [weak self] in self?.remove(items) }]
+        var rows = [Self.row(title, "questionmark.circle", "Return removes · Escape goes back", action: Self.unhurried { [weak self] in self?.remove(items) })]
         rows += line(gone, "is deleted for good", "are deleted for good", "xmark.bin", "made again when needed")
         rows += line(own, "is cleared by its own tool, for good", "are cleared by their own tools, for good", "hammer", "made again")
         rows += line(trash, "goes to the Trash", "go to the Trash", "trash", "you can put it back")
@@ -276,14 +286,15 @@ final class CleanerExtension: LauncherExtension {
     private func askToEmpty() {
         guard let s = session else { return }
         let size = s.items(.trash).first.map { ", " + Cleaner.size($0.size.bytes) } ?? ""
+        let empty = Self.unhurried { [weak self] in
+            guard let self else { return }
+            do { try Cleaner.note("asked Finder to empty the Trash", s.world) } catch { return failed(error) }
+            emptyTrash()
+            s.phase = .asked
+            host.show(workMode, "")
+        }
         host.show(PanelMode(name: Self.questionName, placeholder: "empty?", search: { _ in
-            PanelResults([Self.row("Empty the Trash\(size)?", "questionmark.circle", "Return empties it · Escape goes back") { [weak self] in
-                guard let self else { return }
-                do { try Cleaner.note("asked Finder to empty the Trash", s.world) } catch { return failed(error) }
-                emptyTrash()
-                s.phase = .asked
-                host.show(workMode, "")
-            }, Self.row("Everything in it is deleted for good", "info.circle")])
+            PanelResults([Self.row("Empty the Trash\(size)?", "questionmark.circle", "Return empties it · Escape goes back", action: empty), Self.row("Everything in it is deleted for good", "info.circle")])
         }, onClose: { [weak self] in
             guard let self else { return }
             if case .done = s.phase { host.show(workMode, "") } else { backToList() }
@@ -341,7 +352,7 @@ final class CleanerExtension: LauncherExtension {
             guard let self, let s = session else { return .empty }
             switch s.phase {
             case .removing(let n, let count, let title, let freed):
-                let label = "\(n + 1) of \(count) · \(Cleaner.size(freed)) freed" + (s.stop.isAsked ? "" : " · Escape stops")
+                let label = "\(n + 1) of \(count)" + (freed > 0 ? " · \(Cleaner.size(freed)) freed" : "") + (s.stop.isAsked ? "" : " · Escape stops")
                 return PanelResults([PanelItem(title: s.stop.isAsked ? "Stopping…" : "Removing \(title)", kind: ItemKind(label: label, standalone: true), keepsOpen: true, busy: true) {}])
             case .done(let outcomes): return PanelResults(result(outcomes, s))
             case .asked: return PanelResults([Self.row("Finder empties the Trash", "checkmark.circle", "it can take a while")])

@@ -109,8 +109,13 @@ extension Cleaner {
     static func owner(_ parts: [String]) -> String { (parts.last == "Data" ? parts.dropLast() : parts).last ?? "" }
 
     /// Why something can't go right now; nil when nothing uses it.
-    static func held(_ parts: [String], _ world: World) -> String? {
-        if let app = apps(of: owner(parts), among: world.running()).first { return "Quit \(app.name) first" }
+    static func held(_ item: Item, _ world: World) -> String? {
+        var parts = item.parts
+        if parts.isEmpty { return nil }
+        // Someone who works in the project will want its build. Its name says nothing about an app.
+        if item.kind == .builds { parts.removeLast() } else if item.kind != .downloads, let app = apps(of: owner(parts), among: world.running()).first {
+            return "Quit \(app.name) first"
+        }
         let busy = CleanerTools.all.first { $0.parts == parts }?.busy ?? []
         return world.user(world.path(parts), busy).map { "In use by \($0)" }
     }

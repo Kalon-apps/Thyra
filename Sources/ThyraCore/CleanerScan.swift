@@ -5,12 +5,15 @@ extension Cleaner {
     /// Hands over each thing as soon as it is measured. Returns the names of folders that macOS keeps from Thyra.
     public static func scan(_ kind: Kind, _ world: World, _ settings: Settings, stop: CleanerStop, found: (Item) -> Void) -> [String] {
         guard settings.kinds.contains(kind) else { return [] }
+        let shownOnly: Set<Kind> = [.trash, .leftovers, .backups]
         /// Measures one thing and hands it over if it may go and is worth a line. nil leaves it out.
         func add(_ parts: [String], _ make: (CleanerFiles.Measure) -> Item?) {
-            guard !stop.isAsked, let size = try? CleanerFiles.measure(home: world.home, parts, watch: kind == .apps, stop: stop),
+            // Asked before anything is opened: opening a folder of Apple's can make macOS ask its owner something.
+            guard !stop.isAsked, shownOnly.contains(kind) || [.delete, .trash].contains(where: { refusal(parts, $0, settings, home: world.home) == nil })
+                || CleanerTools.all.contains(where: { $0.parts == parts }), let size = try? CleanerFiles.measure(home: world.home, parts, watch: kind == .apps, stop: stop),
                   size.bytes >= settings.smallest || size.unreadable, size.precious == nil, var item = make(size),
                   item.way == .shown || refusal(parts, item.way, settings, home: world.home) == nil else { return }
-            item.held = trouble(size) ?? (item.way == .shown ? nil : held(parts, world))
+            item.held = trouble(size) ?? (item.way == .shown ? nil : held(item, world))
             if item.held != nil { item.chosen = false }
             found(item)
         }

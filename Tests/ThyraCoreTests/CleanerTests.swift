@@ -265,6 +265,17 @@ final class Notes<T: Sendable>: Sendable {
         #expect(home.has("Code/old/package.json") && !home.has("Code/old/node_modules") && home.has("elsewhere/node_modules/x"))
     }
 
+    @Test mutating func aProjectSomeoneWorksInKeepsItsBuild() throws {
+        try home.file("Code/a/target/x", 20_000, daysOld: 200)
+        try home.file("Code/a/Cargo.toml", daysOld: 200)
+        try home.age("Code/a/target", 200)
+        let project = home.at("Code/a")
+        world.user = { path, _ in path == project ? "zsh" : nil }
+        let items = scan(.builds)
+        #expect(items.first?.held == "In use by zsh")
+        #expect(try clean(items).first?.left == "In use by zsh" && home.has("Code/a/target/x"))
+    }
+
     @Test func aBuildFolderThatLostItsProjectStays() throws {
         try home.file("Code/a/target/x", 20_000, daysOld: 200)
         try home.file("Code/a/Cargo.toml", daysOld: 200)

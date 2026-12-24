@@ -78,7 +78,7 @@ final class FakeHome {
         try home.file("c/keep")
         try home.file("other/keep")
         for parts in [[], [""], ["."], [".."], ["c", ".."], ["c", "../other"], ["c/keep"], ["c", "keep\0x"], ["c", "", "keep"]] {
-            #expect(throws: (any Error).self, "\(parts)") { try CleanerFiles.remove(home: home.path, parts, expected: .init()) }
+            #expect(throws: CleanerFiles.Trouble.other("not a plain name"), "\(parts)") { try CleanerFiles.remove(home: home.path, parts, expected: .init()) }
         }
         #expect(home.has("c/keep") && home.has("other/keep"))
     }

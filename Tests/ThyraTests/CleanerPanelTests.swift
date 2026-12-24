@@ -14,7 +14,10 @@ import Testing
     private var running: [Cleaner.App] = []
     private var delay: useconds_t = 0
 
-    init() throws { try FileManager.default.createDirectory(atPath: home + "/.Trash", withIntermediateDirectories: true) }
+    init() throws {
+        CleanerExtension.pause = 0
+        try FileManager.default.createDirectory(atPath: home + "/.Trash", withIntermediateDirectories: true)
+    }
     deinit { try? FileManager.default.removeItem(atPath: whole) }
 
     private func file(_ name: String, _ size: Int, daysOld: Double = 0) throws {
@@ -116,6 +119,32 @@ import Testing
         mode?.onClose?()
         #expect(mode == nil && ext.isIdle)
         #expect(has("Library/Caches/us.zoom.xos/data") && has("Library/Caches/org.example.draw/data"))
+    }
+
+    /// A double Return, or a click too many on the same spot, must not answer the question.
+    @Test func aHurriedReturnDoesNotAnswer() async throws {
+        try fill()
+        let ext = try make()
+        try await open(ext)
+        try press("App caches")
+        CleanerExtension.pause = 0.3
+        try press("Remove 3 things")
+        try press("Remove 3 things")
+        #expect(titles().first?.hasSuffix("?") == true)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(has("Library/Caches/us.zoom.xos/data"))
+        try press("Remove 3 things")
+        #expect(rows().first?.busy == true)
+        try await wait { !rows().contains(where: \.busy) }
+        #expect(!has("Library/Caches/us.zoom.xos/data"))
+    }
+
+    @Test func theListSaysWhatIsInUse() async throws {
+        try fill()
+        running = [.init(id: "org.mozilla.firefox", name: "Firefox")]
+        let ext = try make()
+        try await open(ext)
+        #expect(label("App caches") == "Apps make them again · 1.2 MB, 504 KB in use")
     }
 
     @Test func nothingIsChosenAmongDownloads() async throws {
