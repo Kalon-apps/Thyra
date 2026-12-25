@@ -39,7 +39,9 @@ A small launcher for the Mac. Press Option + Space, type a few letters, press Re
 You need a Mac with Apple Silicon and macOS 13 or later.
 
 ```sh
-brew install --cask kalon-apps/tap/thyra
+brew tap kalon-apps/tap
+brew trust kalon-apps/tap
+brew install --cask thyra
 ```
 
 Or take the disk image from the [releases](https://github.com/Kalon-apps/Thyra/releases) and drag the app into Applications.
