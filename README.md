@@ -12,6 +12,15 @@ A small launcher for the Mac. Press Option + Space, type a few letters, press Re
 - Removes an app together with the files it left behind, after showing you the list
 - Your own command is one small Lua file
 
+## What it looks like
+
+<table>
+<tr><td width="50%"><img src="docs/pictures/app.jpg" alt="A few letters are enough"><br>A few letters are enough</td><td width="50%"><img src="docs/pictures/actions.jpg" alt="Everything you can do with it"><br>Everything you can do with it</td></tr>
+<tr><td width="50%"><img src="docs/pictures/sums.jpg" alt="Sums"><br>Sums</td><td width="50%"><img src="docs/pictures/dates.jpg" alt="Dates"><br>Dates</td></tr>
+<tr><td width="50%"><img src="docs/pictures/word.jpg" alt="Words and their meaning"><br>Words and their meaning</td><td width="50%"><img src="docs/pictures/link.jpg" alt="Links by a short name"><br>Links by a short name</td></tr>
+<tr><td width="50%"><img src="docs/pictures/with-kalon.jpg" alt="Runs Kalon too"><br>Runs Kalon too</td><td width="50%"><img src="docs/pictures/own-command.jpg" alt="Your own command"><br>Your own command</td></tr>
+</table>
+
 ## Install
 
 You need a Mac with Apple Silicon and macOS 13 or later.
