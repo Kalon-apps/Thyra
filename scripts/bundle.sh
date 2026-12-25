@@ -42,7 +42,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleExecutable</key><string>thyra</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.$BUILD</string>
+  <key>CFBundleShortVersionString</key><string>0.0.1</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>ThyraCommit</key><string>$COMMIT</string>
   <key>ThyraCommandKeys</key><string>name description run symbol app words argument output cwd timeout confirm</string>
