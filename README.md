@@ -4,22 +4,23 @@
 
 A small launcher for the Mac. Press Option + Space, type a few letters, press Return. *Thyra* (θύρα) is Greek for door.
 
-<img src="docs/screenshot.jpg" width="820" alt="Three letters typed into Thyra, and Theke is the first answer">
-
-- Knows what you meant: `actmon` is Activity Monitor
-- Answers sums while you type; dates and units with one switch
-- Remembers what you copied, encrypted on your disk
-- Removes an app together with the files it left behind, after showing you the list
-- Your own command is one small Lua file
-
-## What it looks like
-
 <table>
 <tr><td width="50%"><img src="docs/pictures/app.jpg" alt="A few letters are enough"><br>A few letters are enough</td><td width="50%"><img src="docs/pictures/actions.jpg" alt="Everything you can do with it"><br>Everything you can do with it</td></tr>
-<tr><td width="50%"><img src="docs/pictures/sums.jpg" alt="Sums"><br>Sums</td><td width="50%"><img src="docs/pictures/dates.jpg" alt="Dates"><br>Dates</td></tr>
-<tr><td width="50%"><img src="docs/pictures/word.jpg" alt="Words and their meaning"><br>Words and their meaning</td><td width="50%"><img src="docs/pictures/link.jpg" alt="Links by a short name"><br>Links by a short name</td></tr>
-<tr><td width="50%"><img src="docs/pictures/with-kalon.jpg" alt="Runs Kalon too"><br>Runs Kalon too</td><td width="50%"><img src="docs/pictures/own-command.jpg" alt="Your own command"><br>Your own command</td></tr>
+<tr><td width="50%"><img src="docs/pictures/dates.jpg" alt="Sums and dates"><br>Sums and dates</td><td width="50%"><img src="docs/pictures/with-kalon.jpg" alt="Controls Kalon too"><br>Controls Kalon too</td></tr>
 </table>
+
+## Features
+
+- Opens apps, files, web addresses and system settings with a few letters
+- Finds what you meant: `actmon` is Activity Monitor
+- Does sums while you type, and dates, units and currencies with one switch
+- Remembers what you copied, encrypted on your disk
+- Looks up words and their synonyms
+- Runs commands: sleep, screenshots, text from the screen, color picker
+- Removes an app with the files it leaves behind, after you have seen the list
+- Cleans up caches, old builds and downloads, and asks first
+- Gives any app or command its own shortcut or a short name
+- Your own command is one Lua file or one line of shell
 
 ## Install
 
