@@ -11,16 +11,28 @@ A small launcher for the Mac. Press Option + Space, type a few letters, press Re
 
 ## Features
 
-- Opens apps, files, web addresses and system settings with a few letters
-- Finds what you meant: `actmon` is Activity Monitor
-- Does sums while you type, and dates, units and currencies with one switch
-- Remembers what you copied, encrypted on your disk
-- Looks up words and their synonyms
-- Runs commands: sleep, screenshots, text from the screen, color picker
-- Removes an app with the files it leaves behind, after you have seen the list
-- Cleans up caches, old builds and downloads, and asks first
-- Gives any app or command its own shortcut or a short name
-- Your own command is one Lua file or one line of shell
+- **App launcher** with fuzzy search
+- **File search**
+- **Semantic search** through a local embeddings server
+- **Clipboard history**, encrypted
+- **App uninstaller** that finds leftover files
+- **Homebrew:** install, uninstall and upgrade packages
+- **Storage cleaner:** caches, logs, build folders, old downloads
+- **Calculator**, with dates, units and currencies
+- **Emoji and Unicode picker**
+- **Screenshots and OCR**
+- **Color picker** with history
+- **Dictionary and thesaurus**
+- **Process and port manager:** find and kill
+- **System commands:** sleep, restart, shut down, empty Trash, keep awake
+- **System Settings search**
+- **Menu bar search** in the app in front
+- **Ask AI** with a local model
+- **Wi-Fi and Bluetooth** with battery levels
+- **AirDrop and Taildrop**
+- **Quicklinks, aliases, hotkeys and prefixes**
+- **Extensions:** KeePassXC, Spotify, Steam, PDF, coding agents, each with its own switch
+- **Custom commands** in Lua or shell
 
 ## Install
 
