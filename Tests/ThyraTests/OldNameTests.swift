@@ -6,6 +6,7 @@ import Testing
     /// Where the old name stays, and why.
     private static let allowed = [
         "README.md": "whose work Thyra is based on",
+        "docs/guide.md": "the same, and what was changed",
         "Sources/ThyraCore/Origin.swift": "the credit, in one place",
         "Sources/ThyraCore/CommandDescriptions.swift": "what the page with the credit is about",
         "Sources/Thyra/ThyraExtension.swift": "the original can be opened from that page",
