@@ -22,6 +22,9 @@ final class ThyraExtension: LauncherExtension {
     private var showSettings = true, showKeybinds = true, showExtensions = true
     /// An extension's commands by id, with their scope, e.g. "thyra:settings"; set by the app delegate.
     var extensionCommands: (String) -> [String] = { _ in [] }
+    /// What is wrong with config.toml; set by the app delegate, like `findConfig`, which says where it is.
+    var configProblem: () -> String? = { nil }
+    var findConfig: () throws -> URL = { try ConfigLocation.ensureExists() }
 
     private enum List: String {
         case settings, keybinds, extensions
@@ -128,13 +131,19 @@ final class ThyraExtension: LauncherExtension {
         NSApp.terminate(nil)
     }
 
+    /// The user's config as it is in the file.
+    private var written: String { (try? String(contentsOf: findConfig(), encoding: .utf8)) ?? "" }
+
+    /// Every setting; a file with a mistake gives the defaults, and `configProblem` says so.
     private func settings() -> [Setting] {
-        let text = (try? String(contentsOf: ConfigLocation.url, encoding: .utf8)) ?? ""
-        do { return try SettingsCatalog.list(user: text) } catch {
+        do { return try SettingsCatalog.list(user: written) } catch {
             NSLog("thyra: settings: \(error)")
             return (try? SettingsCatalog.list(user: "")) ?? []
         }
     }
+
+    /// The settings, as the command opens them.
+    var settingsMode: PanelMode { listMode(.settings) }
 
     private func listMode(_ which: List) -> PanelMode {
         PanelMode(name: which.rawValue, placeholder: "search \(which.rawValue)", search: { [unowned self] q in
@@ -143,8 +152,12 @@ final class ThyraExtension: LauncherExtension {
             let all = settings().filter(which.contains)
             let name: (Setting) -> String = { which == .extensions ? $0.table[1] : $0.path }
             let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: name)
-            return PanelResults(count: shown.count) { [unowned self] i in
-                which == .extensions ? row(shown[i], title: name(shown[i]), detail: extensionDetail) : row(shown[i])
+            // While the file has a mistake no change counts, and a list of its settings may be of the defaults.
+            let problem = AppDelegate.isBlank(q) ? configProblem().map(message) : nil
+            return PanelResults(count: shown.count + (problem == nil ? 0 : 1)) { [unowned self] i in
+                if let problem, i == 0 { return problem }
+                let s = shown[problem == nil ? i : i - 1]
+                return which == .extensions ? row(s, title: name(s), detail: extensionDetail) : row(s)
             }
         }, onClose: host.backToRoot, showsDetail: true, toggles: which == .extensions)
     }
@@ -295,8 +308,7 @@ final class ThyraExtension: LauncherExtension {
     private func setRow(_ s: Setting, _ value: TOMLValue, title: String, symbol: String = "checkmark",
                         label: String = "Set", stay: Bool = false) -> PanelItem {
         let literal = SettingsCatalog.literal(value)
-        let current = (try? String(contentsOf: ConfigLocation.url, encoding: .utf8)) ?? ""
-        do { _ = try SettingsCatalog.apply(current, s, literal: literal) } catch {
+        do { _ = try SettingsCatalog.apply(written, s, literal: literal) } catch {
             return message("\(title): \(error)")
         }
         return PanelItem(title: title, symbol: symbol, image: swatch(s, value.string),
@@ -323,7 +335,7 @@ final class ThyraExtension: LauncherExtension {
     /// Writes the setting (nil removes it from the user's config), if the result still loads. Returns why not.
     private func write(_ s: Setting, literal: String?) -> String? {
         do {
-            let url = try ConfigLocation.ensureExists()
+            let url = try findConfig()
             let text = try SettingsCatalog.apply(try String(contentsOf: url, encoding: .utf8), s, literal: literal)
             try StoredFile.write(text, to: url)
         } catch {

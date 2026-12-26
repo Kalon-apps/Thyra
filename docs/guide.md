@@ -36,6 +36,10 @@ shows whether Thyra has it and opens the right page.
 Everything is in `~/.config/thyra/config.toml`, which explains each setting and is applied when you save
 it. **Settings** and **Keybinds** in the launcher change the same file.
 
+A mistake in the file is the first thing the launcher shows, with its line, and Return opens the file. Until
+it is gone the settings from before stay in use. If Thyra was started with the mistake, there are none, and
+only apps can be found.
+
 What the list shows is up to you, one switch for each kind of row:
 
 ```toml

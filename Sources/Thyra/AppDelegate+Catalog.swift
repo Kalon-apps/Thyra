@@ -103,7 +103,7 @@ extension AppDelegate {
     var appsMode: PanelMode {
         PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] typed in
             let (prefix, q) = config.prefixes.split(typed)
-            return rootResults(for: q, behind: prefix)
+            return withConfigProblem(rootResults(for: q, behind: prefix), typed: typed)
         }
     }
 

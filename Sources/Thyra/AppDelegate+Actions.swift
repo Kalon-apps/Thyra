@@ -96,14 +96,17 @@ extension AppDelegate {
             // create the defaults only on first use or if the file disappeared.
             if let configURL, let attributes = try? FileManager.default.attributesOfItem(atPath: configURL.path),
                attributes[.modificationDate] as? Date == configModified { return false }
-            let url = try ConfigLocation.ensureExists()
+            let url = try findConfig()
             let modified = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
             configURL = url
             configModified = modified
             config = try Config.load(from: url)
+            configLoaded = true
+            configProblem = nil
             return true
         } catch {
             NSLog("thyra: config error, keeping previous config: \(error)")
+            configProblem = Self.problem(error)
             return false
         }
     }

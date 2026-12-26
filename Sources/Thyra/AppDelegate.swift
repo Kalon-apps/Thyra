@@ -29,6 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let ioQueue = DispatchQueue(label: "thyra.io", qos: .utility)
     var configURL: URL?
     var configModified: Date?
+    /// Why config.toml can't be used, for the root search; nil once it loads.
+    var configProblem: String?
+    /// Whether it was read at least once. Until then `config` is only the standard one, and nothing of it is applied.
+    var configLoaded = false
+    /// Where config.toml is; it is written first if there is none.
+    var findConfig: () throws -> URL = { try ConfigLocation.ensureExists() }
+    var openInEditor: (URL) -> Void = { AppDelegate.openInEditor($0) }
+    var setLoginItem: (Bool) -> Void = { LoginItem.sync(enabled: $0) }
     /// Watches the config's directory while live_reload is on.
     var configWatcher: DirectoryWatcher?
     var luaScripts: [String: ScriptCommand] = [:] {
@@ -116,8 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.clipboard.monitor.trimThumbnails(keeping: 16, preferNewest: true)
         }
         // Talking to the login item service can take a while; it need not hold up the first open.
-        let launchAtLogin = config.launchAtLogin
-        if !measuring { DispatchQueue.main.async { LoginItem.sync(enabled: launchAtLogin) } }
+        if !measuring { DispatchQueue.main.async { [unowned self] in syncLoginItem() } }
         colorPicker.apply(config.colorPicker)
         if !measuring { registerHotKey() }
         watchConfig()
@@ -158,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SemanticExtension(host: extensionHost), AskExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
         SteamExtension(host: extensionHost), uninstaller,
         CleanerExtension(host: extensionHost, emptyTrash: { LuaAction.run("macos:empty_trash") },
-                         read: { [unowned self] in try String(contentsOf: configURL ?? ConfigLocation.ensureExists(), encoding: .utf8) }),
+                         read: { [unowned self] in try String(contentsOf: configURL ?? findConfig(), encoding: .utf8) }),
     ]
 
     /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
@@ -168,6 +175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Kept by name for --usage.
     lazy var thyra: ThyraExtension = {
         let r = ThyraExtension(host: extensionHost) { [unowned self] in reloadNow() }
+        r.findConfig = { [unowned self] in try findConfig() }
+        r.configProblem = { [unowned self] in configProblem }
         r.extensionCommands = { [unowned self] id in
             allExtensions.first { type(of: $0).id == id }?.qualifiedCommands.map(\.id) ?? []
         }

@@ -23,7 +23,7 @@ extension AppDelegate {
 
     func applyConfig() {
         panel.apply(config: config)
-        LoginItem.sync(enabled: config.launchAtLogin)
+        syncLoginItem()
         colorPicker.apply(config.colorPicker)
         registerHotKey()
         watchConfig()
@@ -44,9 +44,9 @@ extension AppDelegate {
         configWatcher = DirectoryWatcher(paths: paths, latency: 0.1) { [weak self] in
             guard let self else { return }
             reloadLua()
-            guard reloadConfig() else { return }
-            applyConfig()
-            if panel.isVisible { panel.reloadResults() }
+            let problem = configProblem, changed = reloadConfig()
+            if changed { applyConfig() }
+            if panel.isVisible, changed || configProblem != problem { panel.reloadResults() }
         }
     }
 
