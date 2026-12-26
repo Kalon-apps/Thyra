@@ -83,20 +83,42 @@ final class LinkIcons {
     private func marker(_ key: String) -> URL { dir.appendingPathComponent(key + ".none") }
 
     /// The bytes of the first icon of the page that is an image.
-    private static func download(_ page: URL, with session: URLSession) async -> Data? {
+    static func download(_ page: URL, with session: URLSession) async -> Data? {
         var base = page
         var html: String?
-        if let (data, response) = try? await session.data(from: page) {
+        // The link can lead to anything, a disk image say: only a page is read, and only its beginning.
+        if let (data, response) = await start(of: page, most: maxPage, with: session, wanted: { response in
+            guard let type = response.mimeType?.lowercased() else { return true }
+            return type.hasPrefix("text/") || type.contains("html") || type.contains("xml")
+        }) {
             base = response.url ?? page
-            html = String(decoding: data.prefix(maxPage), as: UTF8.self)
+            html = String(decoding: data, as: UTF8.self)
         }
         for url in Favicons.candidates(page: base, html: html).prefix(6) {
-            guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-                  data.count <= maxIcon, decoded(data) != nil else { continue }
+            guard let (data, _) = await start(of: url, most: maxIcon + 1, with: session, wanted: { response in
+                response.expectedContentLength <= Int64(maxIcon)
+                    && (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+            }), data.count <= maxIcon, decoded(data) != nil else { continue }
             return data
         }
         return nil
+    }
+
+    /// The first bytes of what is at an address, `most` of them, and none if the answer isn't `wanted`. The
+    /// rest isn't loaded.
+    private static func start(of url: URL, most: Int, with session: URLSession,
+                              wanted: (URLResponse) -> Bool) async -> (Data, URLResponse)? {
+        guard let (bytes, response) = try? await session.bytes(from: url) else { return nil }
+        defer { bytes.task.cancel() }
+        var data = Data()
+        guard wanted(response) else { return (data, response) }
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count == most { break }
+            }
+        } catch { return nil }
+        return (data, response)
     }
 
     private static func decoded(_ data: Data) -> NSImage? {
