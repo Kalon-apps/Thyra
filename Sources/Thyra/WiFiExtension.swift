@@ -38,6 +38,12 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
         return m
     }()
 
+    /// Joins a network, off the main thread; nil when it worked, else why not.
+    var associate: @Sendable (_ ssid: String, _ password: String?) -> String? = { WiFiExtension.associate($0, password: $1) }
+
+    /// Takes a few seconds, so it runs off the main thread too.
+    var scan: @Sendable () -> Scan = { WiFiExtension.scan() }
+
     init(host: ExtensionHost) { self.host = host }
 
     func apply(_ s: ExtensionSettings) throws {
@@ -67,7 +73,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
 
     // MARK: Scanning
 
-    private struct Scan: Sendable {
+    struct Scan: Sendable {
         var power = true
         var seen: [WiFi.Network] = []
         /// Access points found, with or without a name.
@@ -83,7 +89,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
         watching = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if joining == nil { show(await Task.detached(priority: .userInitiated) { Self.scan() }.value) }
+                if joining == nil { show(await Task.detached(priority: .userInitiated) { [scan] in scan() }.value) }
                 guard refresh > 0 else { return }
                 try? await Task.sleep(nanoseconds: UInt64(min(3600, max(2, refresh)) * 1_000_000_000))
             }
@@ -136,7 +142,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
 
     // MARK: The list
 
-    private var listMode: PanelMode {
+    var listMode: PanelMode {
         PanelMode(name: Self.listName, placeholder: placeholder) { [unowned self] q in
             switch state {
             case .scanning:
@@ -253,7 +259,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
     // MARK: The password
 
     /// Takes the password of a network: Enter on the typed text joins it.
-    private func passwordMode(_ n: WiFi.Network) -> PanelMode {
+    func passwordMode(_ n: WiFi.Network) -> PanelMode {
         PanelMode(name: Self.passwordName, placeholder: "password for \(n.ssid)") { [unowned self] q in
             if joining == n.ssid {
                 return PanelResults([PanelItem(title: "Joining \(n.ssid)", keepsOpen: true, busy: true) {}])
@@ -280,15 +286,16 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
 
     // MARK: Joining
 
-    private func join(_ n: WiFi.Network, password: String?) {
+    func join(_ n: WiFi.Network, password: String?) {
         guard joining == nil else { return }
         joining = n.ssid
         problems[n.ssid] = nil
         host.refresh(Self.listName)
         host.refresh(Self.passwordName)
+        let showNext = host.showLater()
         Task {
             let ssid = n.ssid
-            let error = await Task.detached(priority: .userInitiated) { Self.associate(ssid, password: password) }.value
+            let error = await Task.detached(priority: .userInitiated) { [associate] in associate(ssid, password) }.value
             joining = nil
             if let error {
                 NSLog("thyra: wifi: joining \(ssid): \(error)")
@@ -298,7 +305,10 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
                 } else if n.secure && !n.enterprise {
                     // The saved password is gone or wrong: ask for one.
                     problems[ssid] = "Couldn't join \(ssid) with the saved password. Type it"
-                    host.show(passwordMode(n), "")
+                    if !showNext(passwordMode(n)) {
+                        problems[ssid] = "Couldn't join"
+                        host.refresh(Self.listName)
+                    }
                 } else {
                     problems[ssid] = "Couldn't join"
                     host.refresh(Self.listName)
@@ -309,8 +319,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
             if case .loaded(let list) = state {
                 state = .loaded(WiFi.list(list, known: Set(list.filter(\.known).map(\.ssid)).union([ssid]), current: ssid))
             }
-            host.show(listMode, "")
-            watch()
+            if showNext(listMode) { watch() } else { host.refresh(Self.listName) }
         }
     }
 

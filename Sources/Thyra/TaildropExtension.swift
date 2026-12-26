@@ -175,6 +175,7 @@ final class TaildropExtension: LauncherExtension {
     private func sendToPhone(_ path: String) {
         if !phone.isEmpty { send(path, toPhone: phone); return }
         status("Finding your phone…", true)
+        let showNext = host.showLater()
         Task {
             async let listing = run((try? LuaPlugin.call(Self.qualified("send"), "listing", "", as: [String].self)) ?? [])
             async let devices = run(["status", "--json"])
@@ -184,10 +185,9 @@ final class TaildropExtension: LauncherExtension {
             let names = Taildrop.phones(fromStatus: state.stdout)
             let found = Taildrop.targets(fromListing: targets.stdout).filter { names.contains($0.name) }
             if found.count > 1 {
-                status("", false)
                 phones = found
                 phoneFile = path
-                host.show(phoneMode, "")
+                status(showNext(phoneMode) ? "" : "Not sent: you have more than one phone. Send it again and choose", false)
             } else if let only = found.first {
                 send(path, toPhone: only.name)
             } else {

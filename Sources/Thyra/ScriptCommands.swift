@@ -92,7 +92,13 @@ final class ScriptCommands {
         Task {
             switch await ScriptRunner.run(script, query: query) {
             case .failure(let problem):
-                fail(script, problem.message, stderr: problem.stderr)
+                if let result, host.showing() != result.mode {
+                    // Its view was closed or left, so it does not come back for this.
+                    result.lines = [problem.message] + ScriptRunner.outputLines(problem.stderr)
+                    host.refresh(result.mode)
+                } else {
+                    fail(script, problem.message, stderr: problem.stderr)
+                }
             case .success(let output):
                 switch script.output {
                 case .silent, .items, .search: break

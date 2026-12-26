@@ -22,10 +22,11 @@ import ThyraCore
         try #require(what(), "\(showing ?? "closed"): \(titles())")
     }
 
+    /// It keeps this alive: an answer can come after the test that asked for it ended.
     lazy var host = ExtensionHost(
-        present: { [unowned self] mode, _ in showing == mode.name ? close() : show(mode) },
-        show: { [unowned self] mode, _ in show(mode) },
-        root: { [unowned self] _ in show(PanelMode(name: "apps", placeholder: "") { _ in .empty }) },
+        present: { [self] mode, _ in showing == mode.name ? close() : show(mode) },
+        show: { [self] mode, _ in show(mode) }, showing: { [self] in showing },
+        root: { [self] _ in show(PanelMode(name: "apps", placeholder: "") { _ in .empty }) },
         setQuery: { _ in }, refresh: { _ in }, paste: {}, symbol: { _, fallback in fallback }, iconPoints: { 24 },
         warming: { false }, catalog: { ([], [], [:]) }, uses: { _ in 0 }, prefix: { _ in "" }, commandPrefix: { _ in "" },
         scopes: { [] }, catalogRows: { _, _ in [] }, appearance: { Config.standard.appearance })

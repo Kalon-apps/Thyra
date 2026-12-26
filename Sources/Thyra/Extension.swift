@@ -88,6 +88,18 @@ struct ExtensionHost {
     let present: (PanelMode, _ query: String) -> Void
     /// Shows a mode of the extension's own with this text typed, whatever the panel is showing.
     let show: (PanelMode, _ query: String) -> Void
+    /// The view the person is in; nil while the launcher is closed, or open but left for another app.
+    var showing: () -> String? = { "" }
+    /// For a view that follows later work: ask at once, run when ready. It shows only if the person is still
+    /// in the view it was asked from, and says whether it did. A closed launcher stays closed.
+    func showLater() -> (PanelMode) -> Bool {
+        let from = showing()
+        return { mode in
+            guard from != nil, showing() == from else { return false }
+            show(mode, "")
+            return true
+        }
+    }
     /// Opens (or returns to) the root search with this text typed, the cursor at its end.
     let root: (_ query: String) -> Void
     func backToRoot() { root("") }

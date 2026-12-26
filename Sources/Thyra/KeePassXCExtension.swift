@@ -120,7 +120,8 @@ final class KeePassXCExtension: LauncherExtension {
             } else {
                 state = .failed(failure(r))
                 // A wrong master password asks again at once, so the next typing goes into the password field.
-                if KeePassXC.isWrongPassword(r.stderr) { askForPassword("Wrong master password. Try again."); return }
+                // Not when the launcher was closed meanwhile: the next search asks then.
+                if KeePassXC.isWrongPassword(r.stderr), host.showing() == Self.modeName { askForPassword("Wrong master password. Try again."); return }
             }
             host.refresh(Self.modeName)
         }

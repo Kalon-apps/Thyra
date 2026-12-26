@@ -225,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ExtensionHost(
             present: { [unowned self] mode, query in toggle(mode, named: mode.name, query: query) },
             show: { [unowned self] mode, query in panel.present(mode, query: query) },
+            showing: { [unowned self] in panel.isVisible && panel.isKeyWindow ? panel.mode.name : nil },
             root: { [unowned self] query in
                 if reloadConfig() { applyConfig() }
                 panel.present(appsMode, query: query, selectQuery: query.isEmpty)

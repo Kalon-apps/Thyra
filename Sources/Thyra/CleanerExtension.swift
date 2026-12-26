@@ -60,7 +60,7 @@ final class CleanerExtension: LauncherExtension {
 
     /// Everything of one opening of the list.
     private final class Session {
-        enum Phase { case looking, removing(Int, of: Int, title: String, freed: Int64), done([Cleaner.Outcome]), asked }
+        enum Phase { case looking, removing(Int, of: Int, title: String, freed: Int64), done([Cleaner.Outcome]), failed(String), asked }
         let world: Cleaner.World
         let stop = CleanerStop()
         var phase = Phase.looking
@@ -96,6 +96,7 @@ final class CleanerExtension: LauncherExtension {
     private func open() {
         if case .removing = session?.phase { return host.present(workMode, "") }
         if case .done = session?.phase { return host.present(workMode, "") }
+        if case .failed = session?.phase { return host.present(workMode, "") }
         guard readSettings() else { return host.present(problemMode, "") }
         look()
         host.present(listMode, "")
@@ -372,19 +373,22 @@ final class CleanerExtension: LauncherExtension {
             await MainActor.run {
                 guard let self, self.session === s else { return }
                 switch result {
-                case .success(let outcomes):
-                    s.phase = .done(outcomes)
-                    self.host.refresh(Self.workName)
-                case .failure(let error): self.failed(error)
+                case .success(let outcomes): s.phase = .done(outcomes)
+                case .failure(let error): s.phase = .failed(error.localizedDescription)
                 }
+                self.host.refresh(Self.workName)
             }
         }
+    }
+
+    private static func nothingRemoved(_ why: String) -> [PanelItem] {
+        [row("Nothing was removed", "xmark.octagon", "the log can't be written"), row(why, "info.circle")]
     }
 
     private func failed(_ error: any Error) {
         session?.phase = .looking
         host.show(PanelMode(name: Self.questionName, placeholder: "not removed", search: { _ in
-            PanelResults([Self.row("Nothing was removed", "xmark.octagon", "the log can't be written"), Self.row(error.localizedDescription, "info.circle")])
+            PanelResults(Self.nothingRemoved(error.localizedDescription))
         }, onClose: { [weak self] in self?.look(); self?.backToList() }, allowsLaunchRepeat: false), "")
     }
 
@@ -402,6 +406,7 @@ final class CleanerExtension: LauncherExtension {
                 let label = "\(n + 1) of \(count)" + (freed > 0 ? " · \(Cleaner.size(freed, atMost: s.atMost)) freed" : "") + (s.stop.isAsked ? "" : " · Escape stops")
                 return PanelResults([PanelItem(title: s.stop.isAsked ? "Stopping…" : "Removing \(title)", kind: ItemKind(label: label, standalone: true), keepsOpen: true, busy: true) {}])
             case .done(let outcomes): return PanelResults(result(outcomes, s))
+            case .failed(let why): return PanelResults(Self.nothingRemoved(why))
             case .asked: return PanelResults([Self.row("Finder was asked to empty the Trash", "checkmark.circle", "it can take a while")])
             case .looking: return .empty
             }

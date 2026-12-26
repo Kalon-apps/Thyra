@@ -225,7 +225,7 @@ import Testing
         try press("Remove 3 things")
         #expect(titles().first == "Nothing can be removed" && titles().contains { $0.hasPrefix("line 2: ") && $0.contains("org.example.draw") })
         mode?.onClose?()
-        #expect(mode == nil)
+        #expect(mode?.name == nil)
         try #require(ext.commands.first).run()
         #expect(titles().first == "Nothing can be removed" && titles().count == 2)
         #expect(has("Library/Caches/us.zoom.xos/data") && has("Library/Caches/org.example.draw/data"))
@@ -321,6 +321,29 @@ import Testing
         #expect(stayed > 0)
         try #require(ext.commands.first).run()
         #expect(titles().contains("Stopped: \(stayed) \(stayed == 1 ? "thing was" : "things were") not touched"))
+        ext.panelDidClose()
+        #expect(ext.isIdle)
+    }
+
+    /// The answer comes after the launcher was closed: it waits, and does not open it.
+    @Test func aRemovalThatCouldNotBeginTellsLaterToo() async throws {
+        try file("Library/Caches/org.unknown.1/data", 100_000)
+        try file("log", 1)   // where the folder of the log should be
+        delay = 60_000
+        let ext = try make()
+        try await open(ext)
+        try press("App caches")
+        try press("Remove 1 thing")
+        try press("Remove 1 thing")
+        mode = nil
+        ext.panelDidClose()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(mode?.name == nil)
+        try #require(ext.commands.first).run()
+        #expect(titles().first == "Nothing was removed" && label("Nothing") == "the log can't be written")
+        #expect(has("Library/Caches/org.unknown.1/data"))
+        mode?.onClose?()
+        #expect(mode?.name == "cleaner")
         ext.panelDidClose()
         #expect(ext.isIdle)
     }
