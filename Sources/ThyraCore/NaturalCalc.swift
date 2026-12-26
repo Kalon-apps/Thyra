@@ -412,6 +412,10 @@ struct DateMath {
             // Calendar months and years; a decade is ten of them.
             let c = calendar.dateComponents([component], from: min(a, b), to: max(a, b))
             value = Double(c.value(for: component) ?? 0) / (secs > 100_000_000 ? 10 : 1)
+        } else if !time && secs >= 86_400 {
+            // Calendar days, since a day in which the clocks change is not 24 hours long.
+            let days = calendar.dateComponents([.day], from: min(a, b), to: max(a, b)).day ?? 0
+            value = Double(days) / (secs / 86_400)
         } else {
             value = abs(b.timeIntervalSince(a)) / secs
         }

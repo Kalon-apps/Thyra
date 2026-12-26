@@ -39,6 +39,18 @@ import Testing
         #expect(ask("days between jan 1 2026 and dec 25 2026") == "358 days")
     }
 
+    @Test func spansCountWholeDaysWhenTheClocksChange() {
+        var newYork = calendar
+        newYork.timeZone = TimeZone(identifier: "America/New_York")!
+        func ask(_ q: String) -> String? { NaturalCalc.evaluate(q, now: now, calendar: newYork, locale: locale, rates: nil)?.text }
+        #expect(ask("days until apr 1 2027") == "117 days")
+        #expect(ask("weeks until apr 1 2027") == "16.7143 weeks")
+        #expect(ask("days between jan 1 2027 and jul 1 2027") == "181 days")
+        #expect(ask("days from jul 1 2027 to jan 1 2027") == "181 days")
+        #expect(ask("days since jul 1 2026") == "157 days")
+        #expect(ask("fortnights between mar 1 2027 and mar 29 2027") == "2 fortnights")
+    }
+
     @Test func units() {
         #expect(ask("5 km to mi") == "3.10686 mi")
         #expect(ask("5km in miles") == "3.10686 mi")
