@@ -17,3 +17,19 @@ import ThyraCore
         #expect(!panel.composing)
     }
 }
+
+@Suite @MainActor struct FrontAppTests {
+    /// With the panel kept open, the person goes on to another app; a paste and Escape belong there.
+    @Test func theAppInUseWhileThePanelIsOpenIsTheOneToGoBackTo() throws {
+        let panel = LauncherPanel(config: Config.standard)
+        // Only named in the notification; nothing is done to it.
+        let other = try #require(NSWorkspace.shared.runningApplications.first {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        })
+        panel.watchApps(true)
+        defer { panel.watchApps(false) }
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                                                   userInfo: [NSWorkspace.applicationUserInfoKey: other])
+        #expect(panel.previousApp == other)
+    }
+}

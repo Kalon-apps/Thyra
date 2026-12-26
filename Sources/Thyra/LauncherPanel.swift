@@ -242,4 +242,5 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     var onIdleCleanup: () -> Void = {}
     /// The app that was in front when the panel opened; it gets keyboard focus back on close.
     var previousApp: NSRunningApplication?
+    var activations: NSObjectProtocol?
 }

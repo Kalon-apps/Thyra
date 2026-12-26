@@ -66,8 +66,18 @@ extension LauncherPanel {
     static var rowsDrawn: Int { RowView.draws }
 
     /// Redraws while open when apps launch or quit, keeping running-app colors and Quit actions current.
-    private func watchApps(_ on: Bool) {
+    func watchApps(_ on: Bool) {
         RunningApps.shared.onChange = on ? { [weak self] in if self?.isVisible == true { self?.refresh() } } : {}
+        // A panel kept open is left for other apps: the last one used is where a paste and Escape go.
+        let center = NSWorkspace.shared.notificationCenter
+        if let activations { center.removeObserver(activations) }
+        activations = on ? center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                guard let app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+                self?.previousApp = app
+            }
+        } : nil
     }
 
     /// True while a hotkey is being recorded, when every key press belongs to the recorder.
