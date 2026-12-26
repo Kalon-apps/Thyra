@@ -268,11 +268,12 @@ final class ClipboardMonitor {
     }
 
     /// Puts an entry back on the pasteboard; it moves to the front of the history.
-    func copy(_ entry: ClipEntry) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
+    @discardableResult
+    func copy(_ entry: ClipEntry, to pb: NSPasteboard = .general) -> Bool {
         if let image = entry.image {
-            guard let png = Self.readImageData(at: imageURL(image), key: key()) else { return }
+            // Read it first: what is on the clipboard stays when the file or its key can't be had.
+            guard let png = Self.readImageData(at: imageURL(image), key: key()) else { return false }
+            pb.clearContents()
             let item = NSPasteboardItem()
             item.setData(png, forType: .png)
             let provider = TIFFProvider(png: png)
@@ -280,12 +281,14 @@ final class ClipboardMonitor {
             item.setDataProvider(provider, forTypes: [.tiff])
             pb.writeObjects([item])
         } else {
+            pb.clearContents()
             pb.setString(entry.text, forType: .string)
         }
         lastChange = pb.changeCount
         var again = entry
         again.date = Date()
         if history.add(again) { save() }
+        return true
     }
 
     /// A small version of an entry's image for its row. Making one reads the whole image (70 ms for a

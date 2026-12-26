@@ -90,10 +90,9 @@ final class ClipboardExtension: LauncherExtension {
                 let thumb = entry.image.flatMap { monitor.thumbnail($0, points: points) }
                 return PanelItem(title: entry.preview, symbol: thumb != nil ? nil : entry.image == nil ? "doc.text" : "photo", image: thumb,
                                  detail: { [unowned self] in detail(entry) },
-                                 copy: paste ? ("Copy", { [unowned self] in monitor.copy(entry) }) : nil,
+                                 copy: paste ? ("Copy", { [unowned self] in _ = monitor.copy(entry) }) : nil,
                                  launchTitle: paste ? "Paste" : "Copy") { [unowned self] in
-                    monitor.copy(entry)
-                    if paste { host.paste() }
+                    if monitor.copy(entry), paste { host.paste() }
                 }
             }
         }, onClose: host.backToRoot, showsDetail: true)
