@@ -97,7 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if recording { unregisterHotKeys() } else { registerHotKey() }
         }
         reminders.onHit = { [weak self] in
-            guard let self, !panel.isRecordingHotkey, config.closeOnFocusLoss else { return }
+            guard let self, Self.closesForAnotherApp(recording: panel.isRecordingHotkey, closeOnFocusLoss: config.closeOnFocusLoss,
+                                                     staysOpen: panel.mode.staysOpen) else { return }
             panel.dismiss(restoreFocus: false) // the shortcut's owner is moving focus
         }
         panel.onVisibilityChange = { [weak self] visible in
@@ -205,6 +206,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether a paste that was asked for a while ago would still reach the app it was asked for.
     nonisolated static func mayPaste(panelOpen: Bool, target: pid_t?, front: pid_t?) -> Bool {
         !panelOpen && target != nil && target == front
+    }
+
+    nonisolated static func closesForAnotherApp(recording: Bool, closeOnFocusLoss: Bool, staysOpen: Bool) -> Bool {
+        !recording && closeOnFocusLoss && !staysOpen
     }
 
     lazy var extensionHost: ExtensionHost = {

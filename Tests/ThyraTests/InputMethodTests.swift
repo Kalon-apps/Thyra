@@ -43,3 +43,13 @@ import ThyraCore
         #expect(!AppDelegate.mayPaste(panelOpen: false, target: nil, front: 10))
     }
 }
+
+@Suite struct KeepOpenTests {
+    /// Another app coming to the front closes the launcher, but not a view that stays open.
+    @Test func aViewThatStaysOpenIsNotClosedByAnotherApp() {
+        #expect(AppDelegate.closesForAnotherApp(recording: false, closeOnFocusLoss: true, staysOpen: false))
+        #expect(!AppDelegate.closesForAnotherApp(recording: false, closeOnFocusLoss: true, staysOpen: true))
+        #expect(!AppDelegate.closesForAnotherApp(recording: true, closeOnFocusLoss: true, staysOpen: false))
+        #expect(!AppDelegate.closesForAnotherApp(recording: false, closeOnFocusLoss: false, staysOpen: false))
+    }
+}
