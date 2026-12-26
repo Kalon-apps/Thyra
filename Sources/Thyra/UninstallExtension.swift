@@ -68,6 +68,8 @@ final class UninstallExtension: LauncherExtension {
         let bundleID: String?
         let cask: String?
         var leftovers: [URL]
+        /// The bundle ids of the other installed apps.
+        let others: Set<String>
     }
 
     private enum Phase {
@@ -113,7 +115,7 @@ final class UninstallExtension: LauncherExtension {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let left = id.map { AppUninstall.leftovers(bundleID: $0, name: app.name, library: library, others: others) }
             ?? AppUninstall.leftovers(bundleID: "", name: app.name, library: library)
-        let t = Target(app: app, bundleID: id, cask: casks.token(appPath: app.path, bundleID: id), leftovers: left)
+        let t = Target(app: app, bundleID: id, cask: casks.token(appPath: app.path, bundleID: id), leftovers: left, others: others)
         target = t
         phase = .review
         keep = Set(left)
@@ -202,7 +204,7 @@ final class UninstallExtension: LauncherExtension {
         let appURL = URL(fileURLWithPath: t.app.path)
         say("Quitting it…")
         Task {
-            await Self.quit(path: t.app.path, bundleID: t.bundleID)
+            await Self.quit(path: t.app.path, bundleID: t.bundleID, others: t.others)
             var rows: [Row] = []
             say("Moving the app to the Trash…")
             let appItems = [appURL].filter { FileManager.default.fileExists(atPath: $0.path) }
@@ -241,9 +243,11 @@ final class UninstallExtension: LauncherExtension {
     }
 
     /// Asks the app to quit, and ends it after 3 seconds if it is still running.
-    private static func quit(path: String, bundleID: String?) async {
+    private static func quit(path: String, bundleID: String?, others: Set<String>) async {
         func running() -> [NSRunningApplication] {
-            NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.path == path || (bundleID != nil && $0.bundleIdentifier == bundleID) }
+            NSWorkspace.shared.runningApplications.filter {
+                AppUninstall.isRunning(path: $0.bundleURL?.path, bundleID: $0.bundleIdentifier, of: path, id: bundleID, others: others)
+            }
         }
         guard !running().isEmpty else { return }
         running().forEach { $0.terminate() }

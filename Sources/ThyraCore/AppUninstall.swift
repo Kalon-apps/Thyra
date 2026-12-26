@@ -61,6 +61,12 @@ public enum AppUninstall {
         return out
     }
 
+    /// Whether a running process is the app that is being uninstalled. Its bundle id counts only when no
+    /// other installed app (`others`, their ids) has it: a second copy keeps running.
+    public static func isRunning(path: String?, bundleID: String?, of app: String, id: String?, others: Set<String>) -> Bool {
+        path == app || (id != nil && bundleID == id && !others.contains(id!))
+    }
+
     /// What brew gets to remove a cask after its app went to the Trash. --force, because without it brew
     /// stops at a cask whose app is not in place, or whose app is in the Caskroom (a brew that stopped
     /// before). --zap also removes the files the cask lists; not when a file is marked to stay.

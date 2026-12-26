@@ -73,6 +73,18 @@ import Testing
         #expect(casks.token(appPath: own.appendingPathComponent("Firefox.app").path, bundleID: "org.mozilla.firefox") == nil)
     }
 
+    @Test func onlyTheCopyThatGoesIsQuit() {
+        func quits(_ path: String?, _ id: String?, others: Set<String> = []) -> Bool {
+            AppUninstall.isRunning(path: path, bundleID: id, of: "/Users/x/Applications/A.app", id: "org.a", others: others)
+        }
+        #expect(quits("/Users/x/Applications/A.app", "org.a", others: ["org.a"]))
+        #expect(!quits("/Applications/A.app", "org.a", others: ["org.a"]))
+        // With no other copy installed, the id finds it wherever it runs from.
+        #expect(quits("/private/var/T/A.app", "org.a", others: ["org.b"]))
+        #expect(!quits("/Applications/B.app", "org.b"))
+        #expect(!AppUninstall.isRunning(path: nil, bundleID: nil, of: "/Applications/A.app", id: nil, others: []))
+    }
+
     @Test func brewForgetsACaskWhoseAppIsGone() {
         #expect(AppUninstall.brewArguments(cask: "firefox", zap: true) == ["uninstall", "--cask", "--force", "--zap", "firefox"])
         #expect(AppUninstall.brewArguments(cask: "firefox", zap: false) == ["uninstall", "--cask", "--force", "firefox"])
