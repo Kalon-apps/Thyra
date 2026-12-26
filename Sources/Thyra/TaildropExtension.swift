@@ -108,7 +108,7 @@ final class TaildropExtension: LauncherExtension {
                     return PanelResults([PanelItem(title: "No devices can receive files", symbol: "xmark.octagon", keepsOpen: true) {}])
                 }
                 let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? list : Fuzzy.rank(q, list, limit: .max, name: \.name)
-                return PanelResults(count: shown.count) { [unowned self] i in row(shown[i]) }
+                return PanelResults(count: shown.count, selectionIDs: shown.map(\.address)) { [unowned self] i in row(shown[i]) }
             }
         } onClose: { [unowned self] in
             panelDidClose()

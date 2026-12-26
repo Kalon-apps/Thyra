@@ -14,6 +14,7 @@ final class HerdrExtension: LauncherExtension {
         name: "Herdr", id: Self.id,
         missing: "herdr-core (hc) wasn't found; set extensions.herdr.cli", stopped: "herdr-core isn't running",
         // What the agent is doing, from the title it gave its terminal, and where.
+        key: { $0.address },
         label: { a in
             let space = a.place.components(separatedBy: " / ").first ?? ""
             // The space is in the title only when it says more than the folder on the right.

@@ -75,6 +75,8 @@ final class AgentList<Agent: Sendable & Equatable> {
         let id: String
         /// Shown when the app's command-line tool can't be found, and when the app isn't running.
         let missing: String, stopped: String
+        /// Tells one agent from another, so that the highlight follows it when the list is sorted anew.
+        var key: ((Agent) -> String)? = nil
         let label: (Agent) -> AgentLabel
         /// The work of fetching the agents, run off the main thread and giving nil when the app isn't
         /// running; nil itself when the command-line tool can't be found.
@@ -230,7 +232,7 @@ final class AgentList<Agent: Sendable & Equatable> {
         return shown.map { item(found, $0) }
     }
 
-    private var mode: PanelMode {
+    var mode: PanelMode {
         PanelMode(name: modeName, placeholder: "search agents", search: { [unowned self] q in
             switch state {
             case .loading:
@@ -242,7 +244,7 @@ final class AgentList<Agent: Sendable & Equatable> {
                     return PanelResults([PanelItem(title: "No agents running in \(source.name)", symbol: "moon.zzz", keepsOpen: true) {}])
                 }
                 let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? Array(found.agents.indices) : found.index.rank(q)
-                return PanelResults(count: shown.count) { [unowned self] i in item(found, shown[i]) }
+                return PanelResults(count: shown.count, selectionIDs: source.key.map { key in shown.map { key(found.agents[$0]) } }) { [unowned self] i in item(found, shown[i]) }
             }
         }, onClose: { [unowned self] in
             polling = false

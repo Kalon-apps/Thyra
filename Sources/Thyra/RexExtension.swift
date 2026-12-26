@@ -17,6 +17,7 @@ final class RexExtension: LauncherExtension {
         name: "Rex", id: Self.id,
         missing: "Rex's command-line tool wasn't found; set extensions.rex.cli", stopped: "Rex isn't running",
         // What the agent is doing, from the title it gave its terminal, and where.
+        key: { "\($0.terminal.sessionID) \($0.terminal.blockID)" },
         label: { a in
             AgentLabel(title: a.title ?? a.app, dir: a.cwd.map { AgentRows.folder($0) } ?? a.terminal.sessionLabel, app: a.app, status: a.state, place: a.terminal.sessionLabel)
         },

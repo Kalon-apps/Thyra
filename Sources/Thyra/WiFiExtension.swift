@@ -162,7 +162,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
                     return PanelResults([PanelItem(title: "No networks in range", symbol: "wifi.slash", keepsOpen: true) {}])
                 }
                 let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? list : Fuzzy.rank(q, list, limit: .max, name: \.ssid)
-                return PanelResults(count: shown.count) { [unowned self] i in row(shown[i]) }
+                return PanelResults(count: shown.count, selectionIDs: shown.map(\.ssid)) { [unowned self] i in row(shown[i]) }
             }
         } onClose: { [unowned self] in
             stopWatching()

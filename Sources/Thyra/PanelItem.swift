@@ -150,9 +150,9 @@ final class PanelResults {
         self.items = []
     }
 
-    init(_ items: [PanelItem]) {
+    init(_ items: [PanelItem], selectionIDs: [String]? = nil) {
         self.count = items.count
-        self.selectionIDs = nil
+        self.selectionIDs = selectionIDs
         self.make = nil
         self.items = items
     }

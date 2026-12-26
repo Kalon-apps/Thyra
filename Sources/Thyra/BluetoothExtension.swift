@@ -65,8 +65,9 @@ final class BluetoothExtension: LauncherExtension {
             if !snapshot.devices.isEmpty {
                 let devices = query.trimmingCharacters(in: .whitespaces).isEmpty
                     ? snapshot.devices : Fuzzy.rank(query, snapshot.devices, limit: .max, name: \.name)
-                rows += devices.filter(\.connected).map(row)
-                rows += devices.filter { !$0.connected }.map(row)
+                // Connected ones first; a device is known by its address wherever it moves.
+                let shown = devices.filter(\.connected) + devices.filter { !$0.connected }
+                return PanelResults(rows + shown.map(row), selectionIDs: rows.map(\.title) + shown.map(\.address))
             }
             return PanelResults(rows)
         } onClose: { [unowned self] in
