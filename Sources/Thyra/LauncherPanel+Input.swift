@@ -4,8 +4,12 @@ import ThyraCore
 extension LauncherPanel {
     // MARK: Input
 
+    /// An input method (Japanese, Chinese, Korean) or a dead key has a word that is not finished.
+    var composing: Bool { (firstResponder as? NSTextView)?.hasMarkedText() == true }
+
     func handle(_ event: NSEvent) -> NSEvent? {
-        guard isKeyWindow else { return event }
+        // Its keys choose and accept the word; they are not the launcher's meanwhile.
+        guard isKeyWindow, !composing else { return event }
         let combo = KeyCombo(keyCode: event.keyCode, modifiers: Modifiers(event.modifierFlags))
         let k = config.keybinds
         if selected < results.count,
