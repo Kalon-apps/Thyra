@@ -126,6 +126,8 @@ extension LauncherPanel {
 
     // Another window took key (a click elsewhere, a window manager switch): focus is already moving.
     func windowDidResignKey(_ notification: Notification) {
+        // The keys go elsewhere now, and the global hotkeys rest until the recording ends.
+        if isRecordingHotkey { finishRecording("Cancelled") }
         if config.closeOnFocusLoss, !mode.staysOpen { dismiss(restoreFocus: false) }
     }
 
