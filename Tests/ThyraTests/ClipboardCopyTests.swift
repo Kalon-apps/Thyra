@@ -15,4 +15,14 @@ import ThyraCore
         #expect(!monitor.copy(gone, to: pasteboard))
         #expect(pasteboard.string(forType: .string) == "kept")
     }
+
+    /// A spreadsheet puts its cells on the clipboard as text and as a picture of them.
+    @Test func textThatComesWithAPictureOfItIsKeptAsText() {
+        #expect(ClipboardMonitor.textWins("a\t1\nb\t2"))
+        #expect(ClipboardMonitor.textWins("see https://example.com/a.png here"))
+        #expect(!ClipboardMonitor.textWins(nil))
+        #expect(!ClipboardMonitor.textWins(" \n"))
+        // A browser's "Copy Image" may add the image's address.
+        #expect(!ClipboardMonitor.textWins("https://example.com/a.png\n"))
+    }
 }

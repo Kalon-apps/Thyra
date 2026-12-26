@@ -220,7 +220,7 @@ final class ClipboardMonitor {
         let source = front?.localizedName, sourcePath = front?.bundleURL?.path
         // An image on its own (a screenshot, "Copy Image"); copied files also carry their icon as an image.
         let isFile = types.contains(NSPasteboard.PasteboardType.fileURL.rawValue)
-        if !isFile, let data = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
+        if !isFile, !Self.textWins(pb.string(forType: .string)), let data = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
             addImage(data, source: source, sourcePath: sourcePath)
         } else if let text = pb.string(forType: .string) {
             if history.add(text, source: source, sourcePath: sourcePath) { save() }
@@ -265,6 +265,13 @@ final class ClipboardMonitor {
                 if self.history.add(ClipEntry(image: image, date: date, source: source, sourcePath: sourcePath)) { self.save() }
             }
         }
+    }
+
+    /// Whether text that comes together with an image is what was copied, as spreadsheet cells are. A lone
+    /// address is not: a browser's "Copy Image" may add the image's.
+    nonisolated static func textWins(_ text: String?) -> Bool {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return false }
+        return text.contains(where: \.isWhitespace) || URL(string: text)?.scheme == nil
     }
 
     /// Puts an entry back on the pasteboard; it moves to the front of the history.

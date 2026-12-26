@@ -56,10 +56,11 @@ enum Outgoing {
         stamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         let name = "Clipboard \(stamp.string(from: Date()))"
         let data: Data, ext: String
-        if let png = pb.data(forType: .png) { data = png; ext = "png" }
-        else if let tiff = pb.data(forType: .tiff), let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+        let text = pb.string(forType: .string), wins = ClipboardMonitor.textWins(text)
+        if !wins, let png = pb.data(forType: .png) { data = png; ext = "png" }
+        else if !wins, let tiff = pb.data(forType: .tiff), let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
             data = png; ext = "png"
-        } else if let text = pb.string(forType: .string), !text.isEmpty { data = Data(text.utf8); ext = "txt" }
+        } else if let text, !text.isEmpty { data = Data(text.utf8); ext = "txt" }
         else { return nil }
         do { return [try staging.write(data, name: name + "." + ext)] }
         catch { NSLog("thyra: could not save the clipboard: \(error)"); return nil }
