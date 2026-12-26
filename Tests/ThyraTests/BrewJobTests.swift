@@ -9,7 +9,7 @@ import ThyraCore
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("thyra-brew-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let fake = folder.appendingPathComponent("brew")
+        let fake = folder.appendingPathComponent("fake-homebrew")
         try "#!/bin/sh\necho working\nsleep 6 &\nexit 0\n".write(to: fake, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
         let installer = BrewInstaller()
