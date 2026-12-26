@@ -23,9 +23,7 @@ final class BrewInstaller {
     private var pending: [String: String] = [:]
     private var lastError: [String: String] = [:]
 
-    private static var brewPath: String? {
-        ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first { FileManager.default.isExecutableFile(atPath: $0) }
-    }
+    var brewPath = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first { FileManager.default.isExecutableFile(atPath: $0) }
 
     static func key(_ action: Brew.Action, _ args: [String]) -> String { ([action.rawValue] + args).joined(separator: " ") }
 
@@ -45,7 +43,7 @@ final class BrewInstaller {
         if case .running = jobs[key] { return }
         recent.removeAll { Self.key($0.action, $0.args) == key }
         recent.insert((action, args), at: 0)
-        guard let brew = Self.brewPath else {
+        guard let brew = brewPath else {
             logs[key] = ["$ brew " + key, "Homebrew not found in /opt/homebrew/bin or /usr/local/bin"]
             update(key, .failed("Homebrew not found"))
             return
@@ -70,18 +68,23 @@ final class BrewInstaller {
         process.standardError = pipe
         process.standardInput = FileHandle.nullDevice
         let reader = pipe.fileHandleForReading
+        let ended = DispatchSemaphore(value: 0)
         reader.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                ended.signal()
+                return
+            }
             DispatchQueue.main.async { MainActor.assumeIsolated { self.consume(data, for: key) } }
         }
         process.terminationHandler = { p in
+            // A program that brew left running keeps the pipe open, so its end is waited for one second only.
+            _ = ended.wait(timeout: .now() + 1)
             reader.readabilityHandler = nil
-            let rest = reader.readDataToEndOfFile()
             let code = p.terminationStatus
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self.consume(rest, for: key)
                     self.finish(key, code: code, action: action, args: args)
                 }
             }
