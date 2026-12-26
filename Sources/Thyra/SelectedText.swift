@@ -37,8 +37,9 @@ enum SelectedText {
         let saved = ClipboardPrivacy.restorableItems(on: pb)
         let before = pb.changeCount
         let src = CGEventSource(stateID: .combinedSessionState)
+        let c = KeyboardLayout.keyCode("c", usual: 8)
         for down in [true, false] {
-            let e = CGEvent(keyboardEventSource: src, virtualKey: 8, keyDown: down) // 'c'
+            let e = CGEvent(keyboardEventSource: src, virtualKey: c, keyDown: down)
             e?.flags = .maskCommand
             e?.post(tap: .cghidEventTap)
         }

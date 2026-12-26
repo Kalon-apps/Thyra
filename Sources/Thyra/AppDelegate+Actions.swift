@@ -71,8 +71,9 @@ extension AppDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             let src = CGEventSource(stateID: .combinedSessionState)
+            let v = MainActor.assumeIsolated { KeyboardLayout.keyCode("v", usual: 9) }
             for down in [true, false] {
-                let e = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down) // 'v'
+                let e = CGEvent(keyboardEventSource: src, virtualKey: v, keyDown: down)
                 e?.flags = .maskCommand
                 e?.post(tap: .cghidEventTap)
             }
