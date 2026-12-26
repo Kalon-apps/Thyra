@@ -26,7 +26,8 @@ public enum AppIndex {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
         let resourceKeys = Set(keys)
         func walk(_ dir: String, _ depth: Int) {
-            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir, isDirectory: true),
+            // Listing a URL does not follow a link at its end. Shown paths are still built from `dir`.
+            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir, isDirectory: true).resolvingSymlinksInPath(),
                                                          includingPropertiesForKeys: keys,
                                                          options: []) else { return }
             for url in items {

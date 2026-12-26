@@ -33,7 +33,7 @@ public enum Downloads {
     /// What is directly in the folder: files and folders. Hidden ones and downloads that are not complete are skipped.
     public static func entries(in folder: String) -> [Entry] {
         let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: keys,
+        let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder).resolvingSymlinksInPath(), includingPropertiesForKeys: keys,
                                                                  options: [.skipsHiddenFiles])) ?? []
         let indices = (try? LuaPlugin.call("downloads:show_last", "complete", urls.map(\.pathExtension), as: [Int].self)) ?? []
         return selected(urls, indices: indices).map { url in
@@ -60,7 +60,7 @@ public enum Downloads {
         var types: [String: [String: Bool]] = [:]
         let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey, .isRegularFileKey]
         for folder in folders {
-            guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: keys,
+            guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: folder).resolvingSymlinksInPath(), includingPropertiesForKeys: keys,
                                                             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             for case let url as URL in walk {
                 let ext = url.pathExtension

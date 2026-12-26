@@ -159,7 +159,7 @@ struct PanelPrompt {
                 if listing.folder != folder {
                     listing.folder = folder
                     let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey]
-                    let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: keys)) ?? []
+                    let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder).resolvingSymlinksInPath(), includingPropertiesForKeys: keys)) ?? []
                     listing.entries = urls.compactMap { url in
                         let v = try? url.resourceValues(forKeys: Set(keys))
                         let isFolder = v?.isDirectory ?? false

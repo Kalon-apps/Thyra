@@ -34,7 +34,7 @@ public enum PDFs {
         var docs: [Doc] = []
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
         for folder in folders {
-            guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: keys,
+            guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: folder).resolvingSymlinksInPath(), includingPropertiesForKeys: keys,
                                                             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             for case let url as URL in walk {
                 if skipped.contains(url.lastPathComponent) { walk.skipDescendants(); continue }
