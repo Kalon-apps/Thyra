@@ -15,8 +15,14 @@ public enum WebAddress {
         }
         if lower.contains("://") { return nil }
         guard let host = hostPart(of: s), let kind = classify(host) else { return nil }
+        // Such a name on its own is a file that is being looked for.
+        if kind == .domain, host == s, fileEndings.contains((s as NSString).pathExtension.lowercased()) { return nil }
         return URL(string: (kind == .local ? "http://" : "https://") + s)
     }
+
+    /// Common file endings that are not also top-level domains (as md, sh, zip and app are).
+    private static let fileEndings: Set<String> = ["pdf", "txt", "docx", "xlsx", "pptx", "jpg", "jpeg", "png", "gif", "csv",
+                                                   "json", "dmg", "pkg", "swift", "toml", "yaml", "log", "html"]
 
     private enum HostKind { case domain, local }
 
