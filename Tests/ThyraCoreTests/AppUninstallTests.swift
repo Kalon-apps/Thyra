@@ -61,6 +61,18 @@ import Testing
         #expect(casks.token(appPath: "/Applications/Other.app", bundleID: "com.other") == nil)
     }
 
+    @Test func aSecondCopyIsNotTheCasks() throws {
+        let room = try temp(), apps = try temp(), own = try temp()
+        try make(apps, ["Firefox.app/x"])
+        try make(own, ["Firefox.app/x"])
+        try make(room, ["firefox/161.0/.keep"])
+        let brews = apps.appendingPathComponent("Firefox.app").path
+        try FileManager.default.createSymbolicLink(atPath: room.appendingPathComponent("firefox/161.0/Firefox.app").path, withDestinationPath: brews)
+        let casks = AppUninstall.casks(in: [room.path])
+        #expect(casks.token(appPath: brews, bundleID: nil) == "firefox")
+        #expect(casks.token(appPath: own.appendingPathComponent("Firefox.app").path, bundleID: "org.mozilla.firefox") == nil)
+    }
+
     @Test func brewForgetsACaskWhoseAppIsGone() {
         #expect(AppUninstall.brewArguments(cask: "firefox", zap: true) == ["uninstall", "--cask", "--force", "--zap", "firefox"])
         #expect(AppUninstall.brewArguments(cask: "firefox", zap: false) == ["uninstall", "--cask", "--force", "firefox"])

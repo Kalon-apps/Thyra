@@ -7,12 +7,20 @@ public enum AppUninstall {
     public struct Casks: Equatable, Sendable {
         public var byApp: [String: String] = [:]
         public var byBundleID: [String: String] = [:]
+        /// Where brew put an app, by the same name as in `byApp`.
+        public var places: [String: String] = [:]
 
         public init() {}
 
         /// The cask that owns an app; nil for an app that Homebrew did not install.
         public func token(appPath: String, bundleID: String?) -> String? {
-            if let t = byApp[(appPath as NSString).lastPathComponent.lowercased()] { return t }
+            let name = (appPath as NSString).lastPathComponent.lowercased()
+            if let t = byApp[name] {
+                // Another copy, while the one brew put in place is still there, is not the cask's.
+                func real(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+                if let place = places[name], FileManager.default.fileExists(atPath: place), real(place) != real(appPath) { return nil }
+                return t
+            }
             return bundleID.flatMap { byBundleID[$0.lowercased()] }
         }
     }
@@ -31,6 +39,8 @@ public enum AppUninstall {
                     for name in (try? fm.contentsOfDirectory(atPath: (dir as NSString).appendingPathComponent(version))) ?? []
                     where name.lowercased().hasSuffix(".app") {
                         out.byApp[name.lowercased()] = token
+                        let link = "\(dir)/\(version)/\(name)"
+                        out.places[name.lowercased()] = try? fm.destinationOfSymbolicLink(atPath: link)
                     }
                 }
                 let receipt = (dir as NSString).appendingPathComponent(".metadata/INSTALL_RECEIPT.json")
