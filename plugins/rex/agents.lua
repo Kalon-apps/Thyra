@@ -85,7 +85,8 @@ return {
     view = function(t) return {"api", "call", "-s", t.session, "session.view"} end,
     method = function(t) return {"api", "call", "-s", t.session, "block.method", t.payload} end,
     clients = function(_) return {"client", "ls", "--json"} end,
-    send = function(t) return {"send", "-s", t.session, "-b", t.block, t.text} end,
+    -- "--": a message may begin with a dash.
+    send = function(t) return {"send", "-s", t.session, "-b", t.block, "--", t.text} end,
     enter = function(t) return {"send-key", "-s", t.session, "-b", t.block, "enter"} end,
     close = function(t) return {"block", "close", "-s", t.session, t.block} end,
     focus = function(t) return {"focus", "-s", t.session, t.block} end,
