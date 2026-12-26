@@ -4,14 +4,14 @@ import ThyraCore
 
 /// Looks words up in the dictionaries Dictionary.app has installed.
 /// Definitions use the public DCSCopyTextDefinition; choosing a dictionary by name (for the
-/// thesaurus) needs DictionaryServices' unexported listing calls, looked up at runtime so a
-/// missing symbol only disables that part.
+/// thesaurus) and the further words spelled alike need DictionaryServices' unexported calls, looked up at
+/// runtime so a missing symbol only disables that part.
 @MainActor
 final class Dictionary {
     struct Entry {
         var senses: [Sense] = []
         var synonyms: [Sense] = []
-        var origin: String?
+        var origins: [String] = []
     }
 
     private typealias CopyAvailable = @convention(c) () -> Unmanaged<CFSet>?
@@ -33,15 +33,51 @@ final class Dictionary {
     func lookup(_ word: String, definitions: String, thesaurus: String) -> Entry {
         var entry = Entry()
         let defs = definitions.isEmpty ? nil : dictionary(named: definitions)
-        if let text = Self.text(word, in: definitions.isEmpty ? nil : defs) {
-            entry.senses = DictionaryText.definitions(text)
-            entry.origin = DictionaryText.origin(text)
-        }
-        if let thesaurus = dictionary(named: thesaurus.isEmpty ? "Thesaurus" : thesaurus),
-           let text = Self.text(word, in: thesaurus) {
-            entry.synonyms = DictionaryText.synonyms(text)
+        let texts = Self.texts(word, in: definitions.isEmpty ? nil : defs)
+        entry.senses = texts.flatMap(DictionaryText.definitions)
+        entry.origins = texts.compactMap(DictionaryText.origin)
+        if let thesaurus = dictionary(named: thesaurus.isEmpty ? "Thesaurus" : thesaurus) {
+            entry.synonyms = Self.texts(word, in: thesaurus).flatMap(DictionaryText.synonyms)
         }
         return entry
+    }
+
+    /// The texts of a word and of those spelled alike, such as the bank of a river and the one for money.
+    /// `text` gives only the first of them.
+    static func texts(_ word: String, in dict: DCSDictionary?, records: Records? = Dictionary.records) -> [String] {
+        guard let first = text(word, in: dict) else { return [] }
+        guard let records else { return [first] }
+        for dictionary in dict.map({ [$0] }) ?? active {
+            let found = records(word, dictionary)
+            if found.contains(first) { return DictionaryText.spelledAlike(first, word: word, among: found) }
+        }
+        return [first]
+    }
+
+    /// The texts of all records a dictionary finds for a word.
+    typealias Records = (_ word: String, DCSDictionary) -> [String]
+    private typealias CopyRecords = @convention(c) (AnyObject, CFString, UInt, CFIndex) -> Unmanaged<CFTypeRef>?
+    private typealias CopyData = @convention(c) (AnyObject, CFIndex) -> Unmanaged<CFTypeRef>?
+    private typealias GetActive = @convention(c) () -> Unmanaged<CFArray>?
+
+    /// nil where macOS lacks a call, and before macOS 26, where their shape was not checked. The numbers are
+    /// those DCSCopyTextDefinition itself uses: how to search, 10 records at most, and the format, text.
+    static let records: Records? = {
+        guard #available(macOS 26, *) else { return nil }
+        let handle = dlopen(nil, RTLD_NOW)
+        guard let c = dlsym(handle, "DCSCopyRecordsForSearchString"), let d = dlsym(handle, "DCSRecordCopyData") else { return nil }
+        let copyRecords = unsafeBitCast(c, to: CopyRecords.self), copyData = unsafeBitCast(d, to: CopyData.self)
+        return { word, dictionary in
+            guard let found = copyRecords(dictionary, word as CFString, 0x10000, 10)?.takeRetainedValue() as? [AnyObject] else { return [] }
+            return found.compactMap { copyData($0, 3)?.takeRetainedValue() as? String }
+        }
+    }()
+
+    /// The dictionaries switched on in Dictionary.app, in its order.
+    private static var active: [DCSDictionary] {
+        guard let get = dlsym(dlopen(nil, RTLD_NOW), "DCSGetActiveDictionaries") else { return [] }
+        let all = unsafeBitCast(get, to: GetActive.self)()?.takeUnretainedValue() as [AnyObject]?
+        return (all ?? []).map { unsafeBitCast($0, to: DCSDictionary.self) }
     }
 
     /// The text of a word's entry; nil = every active dictionary, in the order of Dictionary.app.

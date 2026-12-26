@@ -89,7 +89,7 @@ final class DictionaryExtension: LauncherExtension {
     /// The whole entry as text: the definitions under their parts of speech, then the origin.
     private func outline(_ entry: Dictionary.Entry) -> String {
         var text = DictionaryText.outline(entry.senses)
-        if let origin = entry.origin { text += (text.isEmpty ? "" : "\n\n") + "origin\n" + origin }
+        if !entry.origins.isEmpty { text += (text.isEmpty ? "" : "\n\n") + "origin\n" + entry.origins.joined(separator: "\n") }
         return text
     }
 
@@ -114,8 +114,8 @@ final class DictionaryExtension: LauncherExtension {
         for (i, s) in entry.synonyms.enumerated() {
             items.append(row(s.text, label: "syn.", id: "s\(i)", preview: s.text, kind: "Synonyms", partOfSpeech: s.partOfSpeech))
         }
-        if let origin = entry.origin {
-            items.append(row(origin, label: "orig.", id: "o", preview: origin, kind: "Origin", partOfSpeech: nil))
+        for (i, origin) in entry.origins.enumerated() {
+            items.append(row(origin, label: "orig.", id: "o\(i)", preview: origin, kind: "Origin", partOfSpeech: nil))
         }
         return items.isEmpty ? suggestionRows(for: word) : items
     }

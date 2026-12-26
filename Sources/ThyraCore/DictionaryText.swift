@@ -30,6 +30,28 @@ public enum DictionaryText {
                                 "possessive pronoun", "combining form"]
     static let sections = ["PHRASES", "PHRASAL VERBS", "DERIVATIVES", "ORIGIN", "USAGE"]
 
+    /// The entries of the words spelled like the one of `first`: a dictionary numbers them, "bank 1 | …" and
+    /// "bank 2 | …", a thesaurus as "bank1 noun …". `first` is what macOS gives for the typed word and stays the
+    /// first. Unless it is among `texts` too, they are not believed.
+    public static func spelledAlike(_ first: String, word: String, among texts: [String]) -> [String] {
+        guard texts.contains(first) else { return [first] }
+        var title = word
+        // A form of it was typed, "banks".
+        if !isEntry(first, of: word) {
+            guard let number = first.range(of: "^[^0-9|]{1,60}?[0-9]+ ", options: .regularExpression) else { return [first] }
+            title = String(first[number].prefix { !$0.isNumber }).trimmingCharacters(in: .whitespaces)
+        }
+        return [first] + texts.filter { $0 != first && isEntry($0, of: title) }
+    }
+
+    /// Whether a text is the entry of exactly this word, whatever its number and capital letters.
+    private static func isEntry(_ text: String, of word: String) -> Bool {
+        guard !word.isEmpty, let start = text.range(of: word, options: [.anchored, .caseInsensitive]) else { return false }
+        let rest = text[start.upperBound...]
+        return rest.hasPrefix(" |") || rest.range(of: "^ ?[0-9]+ ", options: .regularExpression) != nil
+            || partsOfSpeech.contains { rest.hasPrefix(" " + $0 + " ") }
+    }
+
     /// Definitions: the gloss of each numbered sense and sub-sense, with its examples apart.
     public static func definitions(_ text: String) -> [Sense] {
         blocks(body(text)).flatMap { pos, block in
