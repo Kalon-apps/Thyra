@@ -217,9 +217,9 @@ final class ThyraExtension: LauncherExtension {
 
     /// Opens the editor that fits the value: a list of choices, a list's entries, or a typed value.
     private func edit(_ s: Setting, error: String? = nil) {
-        if s.choices != nil { host.present(choiceMode(s, error: error), "") }
-        else if s.items != nil { host.present(itemsMode(s, error: error), "") }
-        else { host.present(valueMode(s, error: error), SettingsCatalog.editText(s.value)) }
+        if s.choices != nil { host.show(choiceMode(s, error: error), "") }
+        else if s.items != nil { host.show(itemsMode(s, error: error), "") }
+        else { host.show(valueMode(s, error: error), SettingsCatalog.editText(s.value)) }
     }
 
     /// Pick one of the allowed values; the current one is ticked.

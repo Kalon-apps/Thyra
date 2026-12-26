@@ -122,7 +122,7 @@ final class BrewExtension: LauncherExtension {
             brew.run(action, args)
             host.setQuery(host.alone(Self.id))
         }
-        let showLog = { [unowned self] in host.present(logMode(action, args), "") }
+        let showLog = { [unowned self] in host.show(logMode(action, args), "") }
         switch brew.state(for: action, args) {
         case nil:
             return PanelItem(title: "\(action.verb) \(name)",

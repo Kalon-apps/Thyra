@@ -47,11 +47,13 @@ final class KeePassXCExtension: LauncherExtension {
 
     private var name: String { (database as NSString).lastPathComponent }
 
-    private func open() {
-        guard Self.cli != nil else { state = .failed("keepassxc-cli not found: brew install --cask keepassxc"); host.present(mode, ""); return }
+    /// `again` is a retry from the view itself, which stays; the command's hotkey closes it.
+    private func open(again: Bool = false) {
+        let show = again ? host.show : host.present
+        guard findCLI() != nil else { state = .failed("keepassxc-cli not found: brew install --cask keepassxc"); show(mode, ""); return }
         guard saved != nil else { askForPassword(); return }
         if case .loading = state {} else if stale { load() }
-        host.present(mode, "")
+        show(mode, "")
     }
 
     private var stale: Bool {
@@ -72,7 +74,7 @@ final class KeePassXCExtension: LauncherExtension {
                 return PanelResults([PanelItem(title: message, symbol: "xmark.octagon",
                                                kind: ItemKind(label: "Retry", standalone: true), keepsOpen: true) { [unowned self] in
                     state = .idle
-                    open()
+                    open(again: true)
                 }])
             case .loaded(let entries):
                 let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? entries : Fuzzy.rank(q, entries, limit: .max, name: { $0 })
@@ -92,14 +94,15 @@ final class KeePassXCExtension: LauncherExtension {
 
     // MARK: keepassxc-cli
 
-    private static var cli: String? {
+    /// Where keepassxc-cli is; nil when it isn't installed.
+    var findCLI: () -> String? = {
         ["/opt/homebrew/bin/keepassxc-cli", "/usr/local/bin/keepassxc-cli",
          "/Applications/KeePassXC.app/Contents/MacOS/keepassxc-cli"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// Runs keepassxc-cli off the main thread, the master password on stdin.
     private func run(_ command: String, _ args: [String], password: String) async -> Subprocess.Output {
-        guard let cli = Self.cli else { return Subprocess.Output(code: -1, stdout: "", stderr: "keepassxc-cli not found") }
+        guard let cli = findCLI() else { return Subprocess.Output(code: -1, stdout: "", stderr: "keepassxc-cli not found") }
         let key = keyFile.isEmpty ? [] : ["-k", keyFile]
         return await Subprocess.capture(cli, [command] + key + args, input: Data((password + "\n").utf8))
     }

@@ -197,7 +197,7 @@ final class AgentList<Agent: Sendable & Equatable> {
     var commands: [Command] {
         inRoot ? [] : [Command(id: "agents", keepsOpen: true) { [unowned self] in
             if case .failed = state { state = .loading }
-            openList()
+            openList(host.present)
         }]
     }
 
@@ -298,13 +298,13 @@ final class AgentList<Agent: Sendable & Equatable> {
     /// Back to where the agent was chosen: the root search, or the list.
     private func back() {
         stopOutput()
-        if inRoot { host.root(host.alone(source.id)) } else { openList() }
+        if inRoot { host.root(host.alone(source.id)) } else { openList(host.show) }
     }
 
-    private func openList() {
+    private func openList(_ show: (PanelMode, String) -> Void) {
         polling = true
         load()
-        host.present(mode, "")
+        show(mode, "")
     }
 
     private func load() {

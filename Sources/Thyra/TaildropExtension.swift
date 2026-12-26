@@ -58,11 +58,12 @@ final class TaildropExtension: LauncherExtension {
         if let picked, !picked.isEmpty { start(picked) } else { pickFiles() }
     }
 
-    private func sendClipboard() {
-        if let urls = Outgoing.clipboardFiles() ?? Outgoing.clipboardContentFile(folder: "thyra-taildrop") { start(urls); return }
+    /// `again` here and below is a retry from the view itself, which stays; the command's hotkey closes it.
+    private func sendClipboard(again: Bool = false) {
+        if let urls = Outgoing.clipboardFiles() ?? Outgoing.clipboardContentFile(folder: "thyra-taildrop") { start(urls, again: again); return }
         files = []
         targets = .failed("The clipboard has nothing to send")
-        host.present(sendMode, "")
+        (again ? host.show : host.present)(sendMode, "")
     }
 
     func panelDidClose() {
@@ -75,12 +76,12 @@ final class TaildropExtension: LauncherExtension {
         panelDidClose()
     }
 
-    private func start(_ urls: [URL]) {
+    func start(_ urls: [URL], again: Bool = false) {
         if urls != files { Outgoing.release(files) }
         files = urls
         transfers = [:]
         targets = .loading
-        host.present(sendMode, "")
+        (again ? host.show : host.present)(sendMode, "")
         Task {
             let args = try? LuaPlugin.call("taildrop:send", "listing", "", as: [String].self)
             let out = await run(args ?? [])
@@ -101,7 +102,7 @@ final class TaildropExtension: LauncherExtension {
             case .failed(let message):
                 return PanelResults([PanelItem(title: message, symbol: "xmark.octagon",
                                                kind: ItemKind(label: "Retry", standalone: true), keepsOpen: true) { [unowned self] in
-                    if files.isEmpty { sendClipboard() } else { start(files) }
+                    if files.isEmpty { sendClipboard(again: true) } else { start(files, again: true) }
                 }])
             case .loaded(let list):
                 if list.isEmpty {
@@ -230,9 +231,9 @@ final class TaildropExtension: LauncherExtension {
     private var inbox = Inbox.receiving
     private static let receiveModeName = "taildrop-receive"
 
-    private func receive() {
+    private func receive(again: Bool = false) {
         inbox = .receiving
-        host.present(receiveMode, "")
+        (again ? host.show : host.present)(receiveMode, "")
         let dir = downloads
         Task {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -256,13 +257,13 @@ final class TaildropExtension: LauncherExtension {
             case .failed(let message):
                 return PanelResults([PanelItem(title: message, symbol: "xmark.octagon",
                                                kind: ItemKind(label: "Retry", standalone: true), keepsOpen: true) { [unowned self] in
-                    receive()
+                    receive(again: true)
                 }])
             case .received(let urls):
                 if urls.isEmpty {
                     return PanelResults([PanelItem(title: "No files waiting", symbol: "tray",
                                                    kind: ItemKind(label: "Check again", standalone: true), keepsOpen: true) { [unowned self] in
-                        receive()
+                        receive(again: true)
                     }])
                 }
                 return PanelResults(urls.map { url in
