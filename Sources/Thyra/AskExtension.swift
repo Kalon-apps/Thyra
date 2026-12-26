@@ -93,6 +93,16 @@ final class AskExtension: LauncherExtension {
         else if shown.isEmpty { text = busy ? "…" : "(no answer)" }
         else { text = shown }
         let state = failure != nil ? "Failed" : busy ? "Answering" : "Done"
+        // With nothing to copy, Return leaves the clipboard alone; after a failure it asks again.
+        if shown.isEmpty {
+            return PanelItem(title: question, symbol: "questionmark.bubble", image: logo, keepsOpen: true, busy: busy,
+                             detail: { [question] in
+                                 PanelDetail(id: "ask\u{1}\(question)\u{1}\(text.count)\u{1}\(state)", preview: .text(text), wrapsWords: true)
+                             },
+                             launchTitle: busy ? "Answering" : "Ask Again") { [unowned self] in
+                if !busy { ask(question) }
+            }
+        }
         let copy = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(shown, forType: .string) }
         return PanelItem(title: question, symbol: "questionmark.bubble", image: logo, busy: busy,
                          detail: { [question] in
