@@ -23,7 +23,12 @@ public enum ConfigWriter {
         let start: Int
         if let table {
             let header = "[\(table)]"
-            guard let h = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == header }) else {
+            // Read as TOML, so that a comment, inner spaces or a Windows line end don't hide the header.
+            let wanted = try? TOMLParser.parse(header)
+            guard let h = lines.firstIndex(where: {
+                let l = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                return l == header || l.hasPrefix("[") && wanted != nil && (try? TOMLParser.parse(l)) == wanted
+            }) else {
                 guard let line else { return text }
                 var out = text
                 if !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }

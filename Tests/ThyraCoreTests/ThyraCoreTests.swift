@@ -407,6 +407,13 @@ import Testing
         #expect(c.appHotkeys["Visual Studio Code"] == (try KeyCombo(parsing: "alt+v")))
     }
 
+    @Test func writerFindsATableHoweverItsHeaderIsWritten() throws {
+        for base in ["[show] # mine\napps = true\n", "[show]\r\napps = true\r\n", "[ show ]\napps = true\n", "[show]#mine\napps = true\n"] {
+            let set = ConfigWriter.set(base, table: "show", key: "apps", literal: "false")
+            #expect(try TOMLParser.parse(set) == TOMLParser.parse("[show]\napps = false\n"), "\(base.debugDescription)")
+        }
+    }
+
     @Test func writerAppendsMissingTable() throws {
         let text = ConfigWriter.set("hotkey = \"alt+space\"", table: "hotkeys.commands", key: "pick_color", value: "alt+c")
         #expect(text == "hotkey = \"alt+space\"\n\n[hotkeys.commands]\npick_color = \"alt+c\"\n")
