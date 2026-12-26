@@ -407,6 +407,12 @@ import Testing
         #expect(c.appHotkeys["Visual Studio Code"] == (try KeyCombo(parsing: "alt+v")))
     }
 
+    @Test func sizesThePanelCannotBeBuiltWithAreRefused() throws {
+        for (key, value) in [("row_height", 0.0), ("row_height", -34), ("width", 0), ("height", 1e300), ("font_size", 0)] {
+            #expect(throws: (any Error).self, "\(key) = \(value)") { try Config.parse("[appearance]\n\(key) = \(value)\n") }
+        }
+    }
+
     @Test func writerFindsATableHoweverItsHeaderIsWritten() throws {
         for base in ["[show] # mine\napps = true\n", "[show]\r\napps = true\r\n", "[ show ]\napps = true\n", "[show]#mine\napps = true\n"] {
             let set = ConfigWriter.set(base, table: "show", key: "apps", literal: "false")

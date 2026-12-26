@@ -134,6 +134,14 @@ public struct Config {
         guard (0.5...3600).contains(macosRefresh) else {
             throw ConfigError("macos.refresh must be between 0.5 and 3600 seconds")
         }
+        /// A size the panel can be built with: a row height of 0 would end Thyra at every start.
+        func size(_ k: String, _ range: ClosedRange<Int>) throws -> Double {
+            let value = try num(k)
+            guard (Double(range.lowerBound)...Double(range.upperBound)).contains(value) else {
+                throw ConfigError("appearance.\(k) must be between \(range.lowerBound) and \(range.upperBound)")
+            }
+            return value
+        }
         let accent = try color("accent")
         let symbols = try get("appearance", "symbols", \.string)
         show = Show(
@@ -163,13 +171,13 @@ public struct Config {
             fallbacks: try commandIDs("search", "fallbacks")
         )
         appearance = Appearance(
-            width: try num("width"),
-            height: try num("height"),
+            width: try size("width", 100...10000),
+            height: try size("height", 100...10000),
             topOffset: try num("top_offset"),
-            rowHeight: try num("row_height"),
+            rowHeight: try size("row_height", 8...400),
             padding: try num("padding"),
             font: try get("appearance", "font", \.string),
-            fontSize: try num("font_size"),
+            fontSize: try size("font_size", 4...200),
             background: try color("background"),
             foreground: try color("foreground"),
             dimmed: try color("dimmed"),

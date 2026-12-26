@@ -85,7 +85,7 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
                 guard let self else { return }
                 if joining == nil { show(await Task.detached(priority: .userInitiated) { Self.scan() }.value) }
                 guard refresh > 0 else { return }
-                try? await Task.sleep(nanoseconds: UInt64(max(2, refresh) * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(min(3600, max(2, refresh)) * 1_000_000_000))
             }
         }
     }
