@@ -11,8 +11,8 @@ final class ColorPicker {
     private var swatches: [String: NSImage] = [:]
 
     init() {
-        history = (try? ColorHistory.load(from: ColorHistory.storeURL, limit: settings.maxItems))
-            ?? ColorHistory(limit: settings.maxItems)
+        let limit = settings.maxItems
+        history = StoredFile.load(ColorHistory.storeURL, or: ColorHistory(limit: limit)) { try ColorHistory.load(from: $0, limit: limit) }
     }
 
     func apply(_ settings: Config.ColorPicker) {

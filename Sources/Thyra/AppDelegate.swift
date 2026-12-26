@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let colorPicker = ColorPicker()
     var colorHotKey: HotKey?
     var usage = UsageStats()
-    var links = (try? SavedLinks.load(from: SavedLinks.storeURL)) ?? SavedLinks()
+    var links = StoredFile.load(SavedLinks.storeURL, or: SavedLinks()) { try SavedLinks.load(from: $0) }
     /// search.link_favicons: the icons of the saved links' sites.
     let linkIcons = LinkIcons()
     /// Global hotkeys set for individual apps and commands ([hotkeys.apps], [hotkeys.commands]).
@@ -58,8 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = RunningApps.shared // start tracking running apps before the first open
         reloadConfig()
-        do { usage = try UsageStats.load(from: UsageStats.storeURL) }
-        catch { NSLog("thyra: could not read usage stats: \(error)") }
+        usage = StoredFile.load(UsageStats.storeURL, or: UsageStats()) { try UsageStats.load(from: $0) }
         usage.prune()
         panel = LauncherPanel(config: config)
         linkIcons.onChange = { [unowned self] in if panel.isVisible, panel.mode.name == "apps" { panel.updateResults() } }
