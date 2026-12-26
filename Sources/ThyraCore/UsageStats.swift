@@ -71,7 +71,7 @@ public struct UsageStats: Codable, Equatable, Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .sortedKeys
-        try encoder.encode(self).write(to: url, options: [.atomic])
+        try StoredFile.write(encoder.encode(self), to: url)
     }
 
     public static func load(from url: URL) throws -> UsageStats {

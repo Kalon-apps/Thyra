@@ -251,7 +251,7 @@ extension AppDelegate {
         edit(&text)
         do {
             _ = try Config.parse(text)
-            try text.write(to: url, atomically: true, encoding: .utf8)
+            try StoredFile.write(text, to: url)
         } catch {
             return "Couldn't save: \(error)"
         }

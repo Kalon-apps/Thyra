@@ -325,7 +325,7 @@ final class ThyraExtension: LauncherExtension {
         do {
             let url = try ConfigLocation.ensureExists()
             let text = try SettingsCatalog.apply(try String(contentsOf: url, encoding: .utf8), s, literal: literal)
-            try text.write(to: url, atomically: true, encoding: .utf8)
+            try StoredFile.write(text, to: url)
         } catch {
             return "Couldn't set \(s.path): \(error)"
         }

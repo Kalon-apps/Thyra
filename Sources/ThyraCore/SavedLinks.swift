@@ -103,7 +103,7 @@ public struct SavedLinks {
 
     public func save(to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(entries.map { Stored(url: $0, alias: aliases[$0]) }).write(to: url, options: [.atomic])
+        try StoredFile.write(JSONEncoder().encode(entries.map { Stored(url: $0, alias: aliases[$0]) }), to: url)
     }
 
     public static func load(from url: URL) throws -> SavedLinks {

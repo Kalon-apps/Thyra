@@ -74,7 +74,7 @@ public struct ColorHistory {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(entries).write(to: url, options: [.atomic])
+        try StoredFile.write(encoder.encode(entries), to: url)
     }
 
     public static func load(from url: URL, limit: Int) throws -> ColorHistory {

@@ -3,6 +3,27 @@ import Testing
 @testable import ThyraCore
 
 @Suite struct StoredFileTests {
+    @Test func aLinkedFileStaysALink() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("thyra-stored-\(UUID().uuidString)")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        let saves: [(String, (URL) throws -> Void)] = [
+            ("config.toml", { try StoredFile.write("x = 1\n", to: $0) }),
+            ("links.json", { try SavedLinks(entries: ["https://one.example"]).save(to: $0) }),
+            ("usage.json", { try UsageStats().save(to: $0) }),
+            ("colors.json", { try ColorHistory(limit: 1).save(to: $0) }),
+        ]
+        for (name, save) in saves {
+            let real = folder.appendingPathComponent("real-" + name), link = folder.appendingPathComponent(name)
+            try Data("old".utf8).write(to: real)
+            try fm.createSymbolicLink(atPath: link.path, withDestinationPath: real.path)
+            try save(link)
+            #expect(try fm.destinationOfSymbolicLink(atPath: link.path) == real.path, "\(name)")
+            #expect(try String(contentsOf: real, encoding: .utf8) != "old", "\(name)")
+        }
+    }
+
     @Test func aFileThatCannotBeReadSurvivesTheNextSave() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("thyra-stored-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -305,9 +305,9 @@ public struct ClipboardHistory: Sendable {
         encoder.dateEncodingStrategy = .iso8601
         let raw = try encoder.encode(entries)
         let output = try key.map { try Self.encrypt(raw, using: $0) } ?? raw
-        try output.write(to: url, options: [.atomic])
+        try StoredFile.write(output, to: url)
         // Clipboard contents can be sensitive; keep the file private to the user.
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.resolvingSymlinksInPath().path)
     }
 
     public static func load(from url: URL, limit: Int, key: SymmetricKey? = nil) throws -> ClipboardHistory {
