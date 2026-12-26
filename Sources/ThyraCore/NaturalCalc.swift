@@ -93,11 +93,14 @@ public enum NaturalCalc {
         }
     }
 
-    /// A number: digits (1,000.5), arithmetic (3*4), or words ("three", "twenty one", "a").
+    /// A number: digits (1,000.5 or 1,5), arithmetic (3*4), or words ("three", "twenty one", "a").
     static func amount(_ words: [String]) -> Double? {
         guard !words.isEmpty else { return nil }
         let joined = words.joined(separator: " ")
-        let plain = joined.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "_", with: "")
+        // A comma before one or two digits, or after a leading zero, is a decimal sign; any other sets off thousands.
+        let plain = joined.replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: #"(?<![\d,.])(0),(?=\d+(?![\d,]))|(?<![\d,])(\d+),(?=\d{1,2}(?![\d,]))"#, with: "$1$2.", options: .regularExpression)
+            .replacingOccurrences(of: ",", with: "")
         if let v = Double(plain), v.isFinite { return v }
         if let v = Calculator.evaluate(plain) { return v }
         return numberWords(words.flatMap { $0.split(separator: "-").map(String.init) })

@@ -65,6 +65,17 @@ import Testing
         #expect(!NaturalCalc.wantsRates("5 km to mi"))
     }
 
+    @Test func aDecimalCommaIsNotAThousandsSign() {
+        #expect(ask("1,5 kg to g") == "1500 g")
+        #expect(ask("0,500 km to m") == "500 m")
+        #expect(ask("1,25*2 km to m") == "2500 m")
+        #expect(ask("in 1,5 hours") == ask("in 1.5 hours"))
+        let rates = CurrencyRates(base: "USD", rates: ["EUR": 0.9], updated: now)
+        #expect(ask("10,50 usd to eur", rates: rates) == "9.45 EUR")
+        #expect(ask("1,000 m to km") == "1 km")
+        #expect(ask("1,50,000 m to km") == "150 km")
+    }
+
     @Test func leavesOtherTextAlone() {
         for q in ["safari", "1 + 2", "notes to self", "", "42", "mail", "find my", "in", "monday"] {
             #expect(ask(q) == nil, "\(q)")
