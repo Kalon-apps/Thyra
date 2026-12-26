@@ -26,7 +26,8 @@ public enum DictionaryText {
 
     static let partsOfSpeech = ["noun", "verb", "adjective", "adverb", "pronoun", "preposition", "conjunction",
                                 "exclamation", "determiner", "abbreviation", "prefix", "suffix", "interjection",
-                                "article", "numeral"]
+                                "article", "numeral", "ordinal number", "cardinal number", "modal verb",
+                                "possessive pronoun", "combining form"]
     static let sections = ["PHRASES", "PHRASAL VERBS", "DERIVATIVES", "ORIGIN", "USAGE"]
 
     /// Definitions: the gloss of each numbered sense and sub-sense, with its examples apart.
@@ -34,12 +35,26 @@ public enum DictionaryText {
         blocks(body(text)).flatMap { pos, block in
             numbered(block).flatMap { sense in
                 sense.components(separatedBy: " • ").compactMap { part -> Sense? in
-                    let pieces = part.split(separator: ":", maxSplits: 1)
+                    let pieces = glossAndRest(part)
                     let gloss = clean(String(pieces.first ?? ""))
                     return gloss.isEmpty ? nil : Sense(partOfSpeech: pos, text: gloss, examples: pieces.count > 1 ? examples(String(pieces[1])) : [])
                 }
             }
         }
+    }
+
+    /// The meaning and what follows its colon; a colon inside brackets is part of the meaning.
+    static func glossAndRest(_ text: String) -> [Substring] {
+        var depth = 0
+        for i in text.indices {
+            switch text[i] {
+            case "(", "[": depth += 1
+            case ")", "]": depth -= 1
+            case ":" where depth <= 0: return [text[..<i], text[text.index(after: i)...]]
+            default: break
+            }
+        }
+        return [text[...]]
     }
 
     /// The examples after a gloss: "Melissa came in looking happy | [with clause] : we're happy." is two.
@@ -54,7 +69,8 @@ public enum DictionaryText {
     static let labels = ["noun": "n.", "verb": "v.", "adjective": "adj.", "adverb": "adv.", "pronoun": "pron.",
                          "preposition": "prep.", "conjunction": "conj.", "exclamation": "excl.", "determiner": "det.",
                          "abbreviation": "abbr.", "prefix": "pref.", "suffix": "suff.", "interjection": "interj.",
-                         "article": "art.", "numeral": "num."]
+                         "article": "art.", "numeral": "num.", "ordinal number": "ord.", "cardinal number": "card.",
+                         "modal verb": "modal v.", "possessive pronoun": "poss. pron.", "combining form": "comb."]
 
     /// A part of speech as a dictionary shortens it: "adjective" is "adj.".
     public static func label(_ partOfSpeech: String?) -> String? {
@@ -122,13 +138,23 @@ public enum DictionaryText {
     static func blocks(_ text: String) -> [(String?, String)] {
         let words = text.components(separatedBy: " ")
         var out: [(String?, [String])] = []
-        for (i, w) in words.enumerated() {
-            let prev = i > 0 ? words[i - 1] : ""
-            let startsBlock = partsOfSpeech.contains(w)
-                && (i <= 2 || prev == "|" || prev.hasSuffix(".") || prev.hasSuffix(")"))
-            if startsBlock { out.append((w, [])) }
-            else if !out.isEmpty { out[out.count - 1].1.append(w) }
+        func bare(_ word: String) -> String { word.hasSuffix(",") ? String(word.dropLast()) : word }
+        var i = 0
+        while i < words.count {
+            let prev = i > 0 ? words[i - 1] : "", pair = i + 1 < words.count ? words[i] + " " + words[i + 1] : ""
+            let name = partsOfSpeech.contains(bare(pair)) ? bare(pair) : bare(words[i])
+            if partsOfSpeech.contains(name), i <= 2 || prev == "|" || prev.hasSuffix(".") || prev.hasSuffix(")") {
+                out.append((name, []))
+                i += name.contains(" ") ? 2 : 1
+                // "determiner, adjective": the others it is too.
+                while words[i - 1].hasSuffix(","), i < words.count, partsOfSpeech.contains(bare(words[i])) { i += 1 }
+            } else {
+                if !out.isEmpty { out[out.count - 1].1.append(words[i]) }
+                i += 1
+            }
         }
+        // The word looked up can be a part of speech itself ("noun"): only its pronunciation follows it.
+        out.removeAll { $0.1.first == "|" && $0.1.last == "|" }
         if out.isEmpty { return [(nil, text)] }
         return out.map { ($0.0, $0.1.joined(separator: " ")) }
     }
