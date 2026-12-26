@@ -96,6 +96,7 @@ extension LauncherPanel {
         orderOut(nil)
         if wasVisible { scheduleIdleCleanup() }
         if wasVisible && restoreFocus, let app = previousApp { refocus(app) }
+        if wasVisible { handedTo = restoreFocus ? previousApp : nil }
         previousApp = nil
     }
 

@@ -202,6 +202,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pasteIntoFrontApp()
         return nil
     })
+    /// Whether a paste that was asked for a while ago would still reach the app it was asked for.
+    nonisolated static func mayPaste(panelOpen: Bool, target: pid_t?, front: pid_t?) -> Bool {
+        !panelOpen && target != nil && target == front
+    }
+
     lazy var extensionHost: ExtensionHost = {
         ExtensionHost(
             present: { [unowned self] mode, query in toggle(mode, named: mode.name, query: query) },
@@ -213,6 +218,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setQuery: { [unowned self] in panel.setQuery($0) },
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
+            pasteLater: { [unowned self] in
+                // The launcher has just closed, and may still be handing the focus back.
+                let target = (panel.handedTo ?? NSWorkspace.shared.frontmostApplication)?.processIdentifier
+                return { [unowned self] in
+                    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    if Self.mayPaste(panelOpen: panel.isVisible, target: target, front: front) { pasteIntoFrontApp() }
+                }
+            },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
             warming: { [unowned self] in warming },

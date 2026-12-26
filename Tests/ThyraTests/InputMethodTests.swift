@@ -33,3 +33,13 @@ import ThyraCore
         #expect(panel.previousApp == other)
     }
 }
+
+@Suite struct LatePasteTests {
+    /// A password that took a second to read is pasted only where it was asked for.
+    @Test func aPasteThatComesLaterStaysWithItsApp() {
+        #expect(AppDelegate.mayPaste(panelOpen: false, target: 10, front: 10))
+        #expect(!AppDelegate.mayPaste(panelOpen: false, target: 10, front: 11))
+        #expect(!AppDelegate.mayPaste(panelOpen: true, target: 10, front: 10))
+        #expect(!AppDelegate.mayPaste(panelOpen: false, target: nil, front: 10))
+    }
+}

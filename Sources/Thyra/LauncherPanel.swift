@@ -243,4 +243,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// The app that was in front when the panel opened; it gets keyboard focus back on close.
     var previousApp: NSRunningApplication?
     var activations: NSObjectProtocol?
+    /// The app the last closing gave the focus back to.
+    var handedTo: NSRunningApplication?
 }

@@ -125,6 +125,7 @@ final class KeePassXCExtension: LauncherExtension {
 
     private func fill(_ entry: String, paste: Bool, attribute: String = "Password") {
         guard let password = saved else { return }
+        let pasteNow = paste ? host.pasteLater() : nil
         Task { [weak self] in
             guard let self else { return }
             let r = await run("show", ["-s", "-a", attribute, database, entry], password: password)
@@ -132,7 +133,7 @@ final class KeePassXCExtension: LauncherExtension {
             let text = KeePassXC.attribute(fromShow: r.stdout)
             guard !text.isEmpty else { return }
             SecretClipboard.copy(text, clearAfter: clearAfter)
-            if paste { host.paste() }
+            pasteNow?()
         }
     }
 
