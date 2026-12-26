@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             catalogStore = nil
             reminders.combos = reminderCombos
             applyExtensions()
+            // Here, so that they count from the start too.
+            AgentRows.typedLast = config.search.agentsLast
+            AgentRows.folderLimit = config.search.agentFolder
+            Fuzzy.anyWordOrder = config.search.anyWordOrder
         }
     }
     /// [hotkeys.apps] keyed by lowercased app name, so each result row looks its hotkey up directly.

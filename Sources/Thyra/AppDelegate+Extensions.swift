@@ -24,9 +24,6 @@ extension AppDelegate {
     func applyConfig() {
         panel.apply(config: config)
         LoginItem.sync(enabled: config.launchAtLogin)
-        AgentRows.typedLast = config.search.agentsLast
-        AgentRows.folderLimit = config.search.agentFolder
-        Fuzzy.anyWordOrder = config.search.anyWordOrder
         colorPicker.apply(config.colorPicker)
         registerHotKey()
         watchConfig()
