@@ -18,7 +18,7 @@ enum SecretClipboard {
         let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
         pb.clearContents()
         let token = UUID().uuidString
-        owner = (token, pb)
+        owner = clearAfter > 0 ? (token, pb) : nil
         pb.declareTypes([.string, concealed, transient, ownerType], owner: nil)
         pb.setString(secret, forType: .string)
         pb.setString("", forType: concealed)

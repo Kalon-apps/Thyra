@@ -59,6 +59,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Global hotkeys set for individual apps and commands ([hotkeys.apps], [hotkeys.commands]).
     var itemHotKeys: [HotKey] = []
 
+    /// What waits for later ends with the process: a copied password is cleared now, and what is still
+    /// being saved gets written.
+    func applicationWillTerminate(_ notification: Notification) {
+        SecretClipboard.clearOwned()
+        Self.ioQueue.sync {}
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = RunningApps.shared // start tracking running apps before the first open
         reloadConfig()
