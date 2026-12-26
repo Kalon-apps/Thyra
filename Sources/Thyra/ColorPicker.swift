@@ -10,9 +10,13 @@ final class ColorPicker {
     private var sampler: NSColorSampler?
     private var swatches: [String: NSImage] = [:]
 
-    init() {
-        let limit = settings.maxItems
-        history = StoredFile.load(ColorHistory.storeURL, or: ColorHistory(limit: limit)) { try ColorHistory.load(from: $0, limit: limit) }
+    private let url: URL
+
+    init(url: URL = ColorHistory.storeURL) {
+        self.url = url
+        // All of them: the configured number is not known until `apply`, which cuts to it.
+        let limit = Int.max
+        history = StoredFile.load(url, or: ColorHistory(limit: limit)) { try ColorHistory.load(from: $0, limit: limit) }
     }
 
     func apply(_ settings: Config.ColorPicker) {
@@ -63,6 +67,6 @@ final class ColorPicker {
     }
 
     private func save() {
-        do { try history.save(to: ColorHistory.storeURL) } catch { NSLog("thyra: could not save colors: \(error)") }
+        do { try history.save(to: url) } catch { NSLog("thyra: could not save colors: \(error)") }
     }
 }
