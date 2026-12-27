@@ -27,6 +27,8 @@ extension AppDelegate {
         let scopes: [String: String]
         /// Configured fallback commands in order, with duplicates and unavailable ones removed.
         let fallbacks: [Int]
+        /// What commands let a person choose from and want to be found here too, with the hit of the command.
+        let choices: [(name: String, hit: Int)]
         var rankedAt = Date.distantPast
         /// The row for each hit, made the first time it is shown and kept until the catalog is rebuilt.
         let rows = Rows()
@@ -51,10 +53,11 @@ extension AppDelegate {
                 case .command(let c): config.commandAliases[c.id] ?? []
                 }
             }
-            var descriptions: [String: String] = [:], words: [String: String] = [:]
+            var descriptions: [String: String] = [:], words: [String: String] = [:], offering: [String: ScriptCommand] = [:]
             for (id, script) in Array(config.scripts) + Array(luaScripts) {
                 descriptions[ScriptCommand.commandID(id)] = script.semanticDescription
                 words[ScriptCommand.commandID(id)] = script.words.map { " " + $0 }
+                if script.searchChoices { offering[ScriptCommand.commandID(id)] = script }
             }
             // The id of a command is not shown when it has a title: it counts as hidden words, without the
             // "script:lua:" that says only where the command is from. A command can bring more of them.
@@ -66,6 +69,11 @@ extension AppDelegate {
                 if c.id.hasPrefix("script:") { return c.id.dropFirst("script:".count) + more }
                 return c.id + more
             }
+            var choices: [(name: String, hit: Int)] = []
+            for (i, hit) in hits.enumerated() {
+                guard case .command(let c) = hit, let script = offering[c.id] else { continue }
+                choices += script.choices.map { ($0, i) }
+            }
             let keys = hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
             let indexByKey = Swift.Dictionary(keys.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
             var seen = Set<Int>()
@@ -76,7 +84,7 @@ extension AppDelegate {
             let scopes = config.prefixes.all.map { ($0, config.prefixes.names(behind: $0) { titles[$0] }.joined(separator: ", ")) }
             return Catalog(hits: hits, keys: keys, indexByKey: indexByKey, names: names, descriptions: descriptions, prefixes: prefixes,
                            lists: RootList.lists(names: names, hidden: ids, aliases: aliases, prefixes: prefixes),
-                           scopes: Swift.Dictionary(uniqueKeysWithValues: scopes), fallbacks: fallbacks)
+                           scopes: Swift.Dictionary(uniqueKeysWithValues: scopes), fallbacks: fallbacks, choices: choices)
         }()
         if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {
             let ranked = config.search.rankByUsage
@@ -137,6 +145,7 @@ extension AppDelegate {
         // Saved links matching the text come after the apps and commands; the typed address is already first.
         let matching = !showsLinks || links.entries.isEmpty ? [] : blank ? (all ? links.entries : []) : links.matching(q, aliases: useAliases)
         var trail = matching.filter { $0 != first }.compactMap { link in URL(string: link).map { urlItem($0, saved: true) } }
+        if !blank { trail = choices(catalog, q, behind: prefix) + trail }
         if all {
             if showsAddresses { trail.append(.hint("Type a web address, such as example.com")) }
             trail += extensions.flatMap { $0.everything() }
@@ -162,6 +171,19 @@ extension AppDelegate {
         }
         out.scope = catalog.scopes[prefix] ?? ""
         return out
+    }
+
+    /// The best few choices of commands, below the apps and the commands themselves. The normal list has them
+    /// whatever the prefix of their command: they are never there before something is typed.
+    private func choices(_ catalog: Catalog, _ q: String, behind prefix: String) -> [PanelItem] {
+        guard !catalog.choices.isEmpty, q.trimmingCharacters(in: .whitespaces).count > 1 else { return [] }
+        let here = prefix.isEmpty ? catalog.choices : catalog.choices.filter { catalog.prefixes[$0.hit] == prefix }
+        return Fuzzy.rank(q, here, limit: 5, name: \.name).compactMap { choice in
+            guard case .command(let c) = catalog.hits[choice.hit], let run = c.withText else { return nil }
+            let own = config.commandSymbols[c.id]
+            return PanelItem(title: choice.name, iconPath: own == nil ? c.iconPath : nil, symbol: own ?? c.defaultSymbol,
+                             kind: ItemKind(label: c.title, standalone: true), keepsOpen: true) { run(choice.name) }
+        }
     }
 
     /// The row of a catalog hit, kept until the catalog is rebuilt. A command whose symbol shows its

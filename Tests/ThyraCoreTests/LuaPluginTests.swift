@@ -62,7 +62,8 @@ import Testing
         ]]
         local value = assert(thyra.exec({"/usr/bin/printf", "%s", thyra.query}))
         return {{title = "Example", symbol = "link", actions = {
-            {title = "Copy", copy = value}, {title = "Visit", url = "https://example.org"}
+            {title = "Copy", copy = value}, {title = "Start", run = {"/bin/echo", value, "two words"}},
+            {title = "Visit", url = "https://example.org"}
         }}}
         """.write(to: folder.appendingPathComponent("demo.lua"), atomically: true, encoding: .utf8)
         let loaded = LuaCommands(configURL: root.appendingPathComponent("config.toml"))
@@ -72,7 +73,11 @@ import Testing
         let row = try #require(ScriptItem.decode(json).first)
         #expect(row.symbol == "link")
         #expect(row.actions?.first?.copy == query)
+        #expect(row.actions?[1].run == ["/bin/echo", query, "two words"])
         #expect(row.actions?.last?.url?.host == "example.org")
+        for wrong in [#""run":[]"#, #""run":["echo"]"#, #""run":["/bin/echo"],"copy":"a""#, #""run":["/bin/echo","a\u0000b"]"#] {
+            #expect(throws: ConfigError.self, "\(wrong)") { try ScriptItem.decode("[{\"title\":\"Bad\",\"actions\":[{\"title\":\"Go\",\(wrong)}]}]") }
+        }
         #expect(throws: ConfigError.self) {
             try ScriptItem.decode(#"[{"title":"Bad","actions":[{"title":"Open","url":"file:///tmp/x"}]}]"#)
         }

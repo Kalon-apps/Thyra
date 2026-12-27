@@ -4,7 +4,8 @@ public struct ScriptCommand: Equatable, Sendable {
     public static let prefix = "script:"
     /// What a command may say about itself; anything else is refused. The app's Info.plist lists the same
     /// words, so a program that writes commands can see what this version takes.
-    public static let keys = ["name", "description", "run", "symbol", "app", "words", "argument", "output", "cwd", "timeout", "confirm"]
+    public static let keys = ["name", "description", "run", "symbol", "app", "words", "argument", "output", "cwd", "timeout", "confirm",
+                              "choices", "search_choices"]
 
     /// An override uses its original catalog key for hotkeys, usage and aliases.
     public static func commandID(_ key: String) -> String {
@@ -32,6 +33,10 @@ public struct ScriptCommand: Equatable, Sendable {
     public var app: String? = nil
     /// Words that find it although nobody sees them.
     public var words: String? = nil
+    /// What its argument can be. They are shown as a list to choose from, without running anything.
+    public var choices: [String] = []
+    /// The root search finds the choices too, once something is typed.
+    public var searchChoices = false
     public var isList: Bool { output == .items || output == .search }
     var lua: LuaCommands.Module? = nil
 
@@ -82,17 +87,28 @@ public struct ScriptCommand: Equatable, Sendable {
                 throw ConfigError("'\(path).timeout' must be a finite number greater than zero")
             }
 
+            let choices = try (read("choices", as: \.array, expected: "a list of texts") ?? []).map { choice in
+                guard let text = choice.string, !text.contains("\0"), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw ConfigError("'\(path).choices' must be a list of non-empty texts")
+                }
+                return text
+            }
+            guard choices.isEmpty || (output != .items && output != .search) else {
+                throw ConfigError("'\(path)' has choices, so its output can't be \(output.rawValue)")
+            }
+
             commands[id] = try ScriptCommand(name: string("name") ?? id, description: string("description"),
                                              run: run, symbol: string("symbol"),
                                              argument: string("argument"), output: output, cwd: string("cwd"),
                                              timeout: timeout, confirm: read("confirm", as: \.bool, expected: "a boolean") ?? false,
-                                             app: string("app"), words: string("words"))
+                                             app: string("app"), words: string("words"), choices: choices,
+                                             searchChoices: read("search_choices", as: \.bool, expected: "a boolean") ?? false)
         }
         return commands
     }
 }
 
-/// A structured result either opens a web link or copies its title.
+/// A structured result opens a web link, runs a program or copies its title.
 public struct ScriptItem: Decodable, Sendable {
     public let title: String
     public let label: String?
@@ -106,6 +122,10 @@ public struct ScriptItem: Decodable, Sendable {
         public let title: String
         public let url: URL?
         public let copy: String?
+        /// A program by its full path, and its arguments, each as it is: no shell reads them.
+        public let run: [String]?
+        /// What an action may say. The app's Info.plist lists the same words, as for `ScriptCommand.keys`.
+        public static let keys = ["title", "url", "copy", "run"]
     }
 
     public static func decode(_ text: String) throws -> [ScriptItem] {
@@ -113,8 +133,11 @@ public struct ScriptItem: Decodable, Sendable {
         for item in items {
             guard !item.title.isEmpty else { throw ConfigError("Missing item title") }
             for action in item.actions ?? [] {
-                guard !action.title.isEmpty, (action.url == nil) != (action.copy == nil) else {
-                    throw ConfigError("Expected an action title and one URL or copy value")
+                guard !action.title.isEmpty, [action.url != nil, action.copy != nil, action.run != nil].filter({ $0 }).count == 1 else {
+                    throw ConfigError("Expected an action title and one URL, copy or run value")
+                }
+                if let run = action.run, run.first?.hasPrefix("/") != true || run.contains(where: { $0.contains("\0") }) {
+                    throw ConfigError("Expected the full path of a program for \(action.title)")
                 }
             }
             for url in [item.url].compactMap({ $0 }) + (item.actions ?? []).compactMap(\.url) {

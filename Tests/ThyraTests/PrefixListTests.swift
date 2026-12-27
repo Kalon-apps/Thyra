@@ -66,6 +66,20 @@ import Testing
         #expect(try titles(launcher(bar), "git").count == 2)
     }
 
+    /// What a command offers to choose from is found from the normal list too, also with a prefix for the command
+    /// itself. It is never there before something is typed, and only a few at a time.
+    @Test func choicesOfACommandAreFound() throws {
+        let some = "\n[scripts.bar-desktop]\nname = \"Use a saved desktop\"\nrun = \"true\"\nchoices = [\"Old Gruvboxy\", "
+            + (1...50).map { "\"Plain \($0)\"" }.joined(separator: ", ") + "]\n"
+        let l = try launcher(bar, some + "search_choices = true\n")
+        for typed in ["gruv", "gbox", "; gruv"] { #expect(titles(l, typed).first == "Old Gruvboxy", "\(typed)") }
+        #expect(titles(l, "plain").count == 5 && !titles(l, "g").contains("Old Gruvboxy"))
+        #expect(!titles(l, "").contains("Old Gruvboxy") && !titles(l, ";").contains("Old Gruvboxy"))
+        #expect(titles(l, "wall").first == "Wall note")
+        #expect(try titles(launcher(bar, some), "gruv").isEmpty)
+        #expect(try titles(launcher(bar, some + "search_choices = true\n[show]\nhide = [\"script:bar-\"]\n"), "gruv").isEmpty)
+    }
+
     @Test func whatIsOffIsNowhere() throws {
         let l = try launcher("links = \"/\"\napps = \"a\"\n" + bar, "[show]\nlinks = false\napps = false\nhide = [\"script:bar-\"]")
         for typed in ["/", "a ", ";"] { #expect(titles(l, typed) == ["Nothing to show here"], "\(typed)") }

@@ -92,6 +92,15 @@ public enum ScriptRunner {
         }
     }
 
+    /// Starts a program and does not wait for it.
+    public static func start(_ argv: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: argv[0])
+        process.arguments = Array(argv.dropFirst())
+        (process.standardInput, process.standardOutput, process.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
+        try process.run()
+    }
+
     public static func outputLines(_ text: String) -> [String] {
         guard !text.isEmpty else { return [] }
         var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)

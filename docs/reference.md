@@ -125,7 +125,7 @@ words = "memo write down"
 A symbol you set under `[commands.symbols]` shows instead of the app's icon. An app you install or remove
 counts the next time Thyra looks through your apps.
 
-Programs that write commands for Thyra can find the keys it takes under `ThyraCommandKeys` in the app's
+Programs that write commands for Thyra can find the keys it takes under `ThyraCommandKeys`, and those of a row's action under `ThyraActionKeys`, in the app's
 `Info.plist`. A version without that entry doesn't know `app` and `words` and refuses a command that has them.
 
 To group web links under one command, add a table under `[link_groups]`. The example below adds `work:search`, which lists its links. Type to filter them and press `Return` to open one:
@@ -209,6 +209,8 @@ Delete the file to remove the command. With `live_reload` on, saves take effect 
 - The optional TOML header starts on the first line. It accepts `name`, `description`, `symbol`, `app`
   (the path or bundle identifier of an app whose icon it shows), `words` (hidden words that find it), `argument`
   (prompt label), `confirm`, `timeout` (seconds, default 30), `cwd` and `output`.
+- `choices = ["One", "Two"]` shows these texts as a list to choose from by typing a few letters. Nothing runs
+  until one is chosen; then `thyra.query` is that text. With `search_choices = true` the root search finds them too.
 - `thyra.query` holds the input verbatim or an empty string. `thyra.directory` is
   the commands folder. For shared code, put a module in `commands/lib/text.lua` and
   call `require("lib.text")`. Files in subdirectories never appear as commands.
@@ -250,7 +252,8 @@ records as one JSON array to stdout. Keep diagnostic messages on stderr.
 - `thyra.clipboard.read()` and `thyra.clipboard.write(text)` access plain text.
 - In `items` or `search`, give each row an optional SF Symbol and a list of actions.
   Return runs the first action. The others appear in ⌘K. Each action takes
-  either text to copy or an HTTP or HTTPS URL to open.
+  one of text to copy (`copy`), an HTTP or HTTPS URL to open (`url`) or a program to start (`run`). `run` is the
+  program's full path and its arguments, such as `{"/usr/bin/open", "-a", "Music"}`. No shell reads them.
 
 ```lua
 return {{

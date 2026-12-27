@@ -78,5 +78,6 @@ import Testing
         let bundle = try String(contentsOf: root.appendingPathComponent("scripts/bundle.sh"), encoding: .utf8)
         let line = try #require(bundle.split(separator: "\n").first { $0.contains("<key>ThyraCommandKeys</key>") })
         #expect(line.contains("<string>" + ScriptCommand.keys.joined(separator: " ") + "</string>"), "\(line)")
+        #expect(bundle.contains("<key>ThyraActionKeys</key><string>" + ScriptItem.Action.keys.joined(separator: " ") + "</string>"))
     }
 }

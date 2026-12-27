@@ -25,13 +25,14 @@ final class ScriptCommands {
 
     func command(_ id: String, _ script: ScriptCommand) -> Command {
         var command = Command(id: ScriptCommand.commandID(id), customTitle: script.name,
-                              keepsOpen: script.argument != nil || script.confirm || script.output == .show || script.isList,
+                              keepsOpen: script.argument != nil || !script.choices.isEmpty || script.confirm || script.output == .show || script.isList,
                               defaultSymbol: script.symbol ?? "terminal") { [unowned self] in
-            if script.argument != nil && !script.isList { ask(id, script) }
+            if !script.choices.isEmpty { choose(id, script) }
+            else if script.argument != nil && !script.isList { ask(id, script) }
             else { prepare(id, script, query: "") }
         }
         command.iconPath = script.app.flatMap(Self.place(ofApp:))
-        if script.argument != nil || script.isList {
+        if script.argument != nil || script.isList || !script.choices.isEmpty {
             command.withText = { [unowned self] query in prepare(id, script, query: query) }
         }
         return command
@@ -51,6 +52,21 @@ final class ScriptCommands {
         host.symbol(ScriptCommand.commandID(id), script.symbol ?? "terminal")
     }
 
+    /// All that its argument can be, to choose from by typing a few letters. Nothing runs before one is chosen.
+    private func choose(_ id: String, _ script: ScriptCommand) {
+        guard isCurrent(id, script) else { return }
+        let symbol = symbol(id, script)
+        host.show(PanelMode(name: "script-choices", placeholder: script.argument ?? script.name, search: { [unowned self] text in
+            let shown = AppDelegate.isBlank(text) ? script.choices : Fuzzy.rank(text, script.choices, limit: .max, name: { $0 })
+            guard !shown.isEmpty else { return PanelResults([.hint("No matches")]) }
+            return PanelResults(count: shown.count) { [unowned self] i in
+                PanelItem(title: shown[i], symbol: symbol, keepsOpen: true) { [unowned self] in
+                    prepare(id, script, query: shown[i])
+                }
+            }
+        }, onClose: host.backToRoot), "")
+    }
+
     private func ask(_ id: String, _ script: ScriptCommand, query: String = "") {
         guard let argument = script.argument, isCurrent(id, script) else { return }
         PanelPrompt(host: host).ask(script.name, "", [.text(argument, query)],
@@ -64,7 +80,8 @@ final class ScriptCommands {
         if script.confirm {
             PanelPrompt(host: host).confirm("Run \(script.name)?", button: "Run", symbol: symbol(id, script),
                                             cancel: { [unowned self] in
-                if script.argument != nil && !script.isList { ask(id, script, query: query) }
+                if !script.choices.isEmpty { choose(id, script) }
+                else if script.argument != nil && !script.isList { ask(id, script, query: query) }
                 else { host.root("") }
             }) { [unowned self] in
                 if isCurrent(id, script) { run(id, script, query: query) }
@@ -125,13 +142,18 @@ final class ScriptCommands {
         var task: Task<Void, Never>?
         var rows: [ScriptItem]?
         var error: String?
+        /// Called once the first answer is there, whatever it is.
+        var answered: () -> Void = {}
     }
+
+    /// So long a list may take to be there at once, instead of a line that says it is coming.
+    var patience = 0.15
 
     private func showItems(_ id: String, _ script: ScriptCommand, query: String) {
         let state = Search()
         let live = script.output == .search
         let icon = symbol(id, script)
-        host.show(PanelMode(name: state.mode, placeholder: script.argument ?? script.name, search: { [unowned self] text in
+        let mode = PanelMode(name: state.mode, placeholder: script.argument ?? script.name, search: { [unowned self] text in
             let input = live ? text.trimmingCharacters(in: .whitespacesAndNewlines) : ""
             if state.query != input {
                 state.query = input
@@ -160,22 +182,42 @@ final class ScriptCommands {
                 let launch = primary?.title ?? (url == nil ? "Copy" : "Open")
                 let label = row.label ?? url.map { SavedLinks.name($0.absoluteString) } ?? launch
                 let extra = actions.dropFirst().map { action in
-                    PanelAction(title: action.title, shortcut: nil) {
-                        if let url = action.url { NSWorkspace.shared.open(url) }
-                        else if let text = action.copy { Self.copy(text) }
-                    }
+                    PanelAction(title: action.title, shortcut: nil) { [unowned self] in perform(action, of: script) }
                 }
                 return PanelItem(title: row.title, symbol: row.symbol ?? icon, kind: ItemKind(label: label, standalone: true),
                                  restoresFocus: url == nil, detail: {
                     PanelDetail(id: row.title + (row.detail ?? ""), preview: .text(row.detail ?? row.title), wrapsWords: true)
-                }, launchTitle: launch, extraActions: extra) {
-                    if let url { NSWorkspace.shared.open(url) }
-                    else { Self.copy(primary?.copy ?? row.title) }
+                }, launchTitle: launch, extraActions: extra) { [unowned self] in
+                    if let primary { perform(primary, of: script) }
+                    else if let url { NSWorkspace.shared.open(url) }
+                    else { Self.copy(row.title) }
                 }
             }
         }, onClose: host.backToRoot, showsDetail: live, staysOpen: live, onLeave: {
             state.task?.cancel()
-        }), query)
+        })
+        guard !live else { return host.show(mode, query) }
+        let before = host.showing()
+        var isOpen = false
+        let open = { [unowned self] in
+            guard !isOpen else { return }
+            isOpen = true
+            // Somebody who went on to something else meanwhile stays there.
+            if host.showing() == before { host.show(mode, query) } else { state.task?.cancel() }
+        }
+        state.answered = open
+        state.query = ""
+        loadItems(state, id, script)
+        DispatchQueue.main.asyncAfter(deadline: .now() + patience, execute: open)
+    }
+
+    private func perform(_ action: ScriptItem.Action, of script: ScriptCommand) {
+        if let url = action.url { NSWorkspace.shared.open(url) }
+        else if let text = action.copy { Self.copy(text) }
+        else if let argv = action.run {
+            do { try ScriptRunner.start(argv) }
+            catch { fail(script, "Could not start \(argv[0])", stderr: error.localizedDescription) }
+        }
     }
 
     private func loadItems(_ state: Search, _ id: String, _ script: ScriptCommand) {
@@ -198,6 +240,8 @@ final class ScriptCommands {
                     do { state.rows = try ScriptItem.decode(text) }
                     catch { state.error = "Invalid results from \(script.name): \(error)" }
                 }
+                state.answered()
+                state.answered = {}
                 host.refresh(state.mode)
                 return
             }

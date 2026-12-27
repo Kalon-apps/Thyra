@@ -147,3 +147,16 @@ import Testing
         #expect(ContinuousClock.now - started < .seconds(3))
     }
 }
+
+@Suite struct ChoicesOfACommandTests {
+    private func parse(_ more: String) throws -> ScriptCommand? {
+        try Config.parse("[scripts.a]\nrun = \"true\"\n" + more).scripts["a"]
+    }
+    @Test func theyAreTexts() throws {
+        #expect(try parse("choices = [\"One\", \"Two words\"]")?.choices == ["One", "Two words"])
+        #expect(try parse("")?.choices == [] && parse("choices = []")?.searchChoices == false)
+        for wrong in ["choices = \"One\"", "choices = [1]", "choices = [\" \"]", "choices = [\"One\"]\noutput = \"items\"", "search_choices = \"yes\""] {
+            #expect(throws: ConfigError.self, "\(wrong)") { try parse(wrong) }
+        }
+    }
+}

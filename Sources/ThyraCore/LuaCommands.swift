@@ -127,6 +127,11 @@ public struct LuaCommands: Sendable {
                     for _, key in ipairs({"title", "url", "copy"}) do
                         if action[key] then parts[#parts+1] = quote(key) .. ":" .. quote(action[key]) end
                     end
+                    if action.run then
+                        local argv = {}
+                        for k, arg in ipairs(action.run) do argv[k] = quote(arg) end
+                        parts[#parts+1] = '"run":[' .. table.concat(argv, ",") .. "]"
+                    end
                     actions[j] = "{" .. table.concat(parts, ",") .. "}"
                 end
                 fields[#fields+1] = '"actions":[' .. table.concat(actions, ",") .. "]"
