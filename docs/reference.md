@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | Symbols | `symbols:emoji`, `symbols:unicode` | Find a character by name or code point. Press `Return` to paste or `⌘C` to copy. |
 | Clipboard | `clipboard:history`, `clipboard:typewrite` | Paste an earlier copy or type the clipboard as keystrokes. |
+| Drag and drop | Files, folders, apps, clipboard history | Drag a row into another app. It gets a copy, a picture as a file or as the picture itself. |
 | macOS | `macos:procs`, `macos:ports` | Find a process by CPU use or see which process owns a port. |
 | Spotify | `spotify:play_pause` | Toggle playback. |
 | Send to Phone | `[extensions.taildrop]` | Select a file or PDF and press `⌘D` to send it to your phone with Taildrop. |

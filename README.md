@@ -15,6 +15,7 @@ A small launcher for the Mac. Press Option + Space, type a few letters, press Re
 - **File search**
 - **Semantic search** through a local embeddings server
 - **Clipboard history**, encrypted
+- **Drag and drop** of files, pictures and copied text into other apps
 - **App uninstaller** that finds leftover files
 - **Homebrew:** install, uninstall and upgrade packages
 - **Storage cleaner:** caches, logs, build folders, old downloads

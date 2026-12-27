@@ -6,6 +6,7 @@ press `Return`. *Thyra* (θύρα) is Greek for door.
 - **Opens** apps, web addresses, saved links, system settings and files.
 - **Runs** commands: sleep, empty the Trash, screenshots, text from the screen, colour picker, emoji.
 - **Remembers** what you copied, encrypted on disk.
+- **Drag and drop**: pull a file or something you copied out of the list and drop it in another app.
 - **Answers** sums and looks up words; with one switch also dates, units and currencies.
 - **Removes** apps together with the files they leave behind, after you have seen the list.
 - **Cleans up** caches, logs, old builds and downloads: you see the sizes, choose, and are asked once.
