@@ -379,6 +379,61 @@ import Testing
         #expect(monitor.thumbnail(clips[79], points: 27, scale: 2) == nil)
     }
 
+    /// Selis got its icon with an update. Thyra ran all the while and went on showing the one from before.
+    @Test func anAppUpdatedWhileThyraRunsGetsItsNewIcon() async throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("thyra-updated-app-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let app = tmp.appendingPathComponent("Demo.app")
+        try fm.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
+        /// Off the main thread: it takes a while, and other tests measure how long that one makes them wait.
+        func install(hue: CGFloat, date: Date) async {
+            let path = app.path
+            await Task.detached {
+                let img = NSImage(size: NSSize(width: 256, height: 256), flipped: false) { r in
+                    NSColor(hue: hue, saturation: 1, brightness: 1, alpha: 1).setFill()
+                    r.fill()
+                    return true
+                }
+                _ = NSWorkspace.shared.setIcon(img, forFile: path)
+                try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: path)
+            }.value
+        }
+        func shown(_ cache: IconCache, scale: CGFloat) async throws -> [UInt8] {
+            let v = IconCache.Visible(cache: cache)
+            v.beginFrame()
+            var image = try #require(v.icon(for: app.path, points: 27, scale: scale, space: space))
+            if image.width == 1 {
+                var done = false
+                v.load(in: space) { done = true }
+                for _ in 0..<100 where !done { try await Task.sleep(for: .milliseconds(15)) }
+                v.beginFrame()
+                image = try #require(v.icon(for: app.path, points: 27, scale: scale, space: space))
+            }
+            return (image.dataProvider?.data as Data?).map(Array.init) ?? []
+        }
+
+        let cache = IconCache(directory: tmp.appendingPathComponent("cache"))
+        func preload() async -> Bool {
+            let path = app.path
+            return await Task.detached { cache.preload([path], points: 27, scale: 2, space: space) }.value
+        }
+        await install(hue: 0, date: Date(timeIntervalSinceNow: -1000))
+        #expect(await preload())
+        let old = (try await shown(cache, scale: 2), try await shown(cache, scale: 1))
+        #expect(await !preload(), "nothing changed, so nothing is drawn again")
+
+        await install(hue: 0.5, date: Date())
+        #expect(await preload())
+        let fresh = IconCache(directory: tmp.appendingPathComponent("fresh"))
+        let new = (try await shown(cache, scale: 2), try await shown(cache, scale: 1))
+        #expect(new.0 != old.0 && new.1 != old.1)
+        #expect(new.0 == (try await shown(fresh, scale: 2)))
+        #expect(new.1 == (try await shown(fresh, scale: 1)), "also on a display with another scale")
+    }
+
     @Test func secondDisplayRefreshesUpdatedAppIconWhenOnlyOneScaleWasPreloaded() async throws {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("thyra-second-display-\(UUID().uuidString)")

@@ -154,22 +154,28 @@ extension AppDelegate {
             await MainActor.run {
                 if shortcuts != self.appShortcuts {
                     self.appShortcuts = shortcuts
-                    if found == self.apps {
-                        if self.panel.isVisible { if self.panel.mode.name == "apps" { self.panel.requery() } } else { self.prewarm() }
-                    }
+                    if found == self.apps { self.showApps() }
                 }
+                // Also when the apps are the same: one may have been updated, with another icon.
+                if self.config.appearance.showIcons { self.loadIcons(found) }
                 guard found != self.apps else { return }
                 RunningApps.shared.remember(indexed)
-                let points = LauncherPanel.iconPoints(self.panel.config)
-                let scale = self.panel.backingScaleFactor
-                let paths = found.map(\.path)
-                let space = self.panel.pixelSpace
-                if self.config.appearance.showIcons {
-                    Task.detached(priority: .utility) { IconCache.shared.preload(paths, points: points, scale: scale, space: space) }
-                }
                 self.apps = found
-                if self.panel.isVisible { if self.panel.mode.name == "apps" { self.panel.requery() } } else { self.prewarm() }
+                self.showApps()
             }
+        }
+    }
+
+    private func showApps() {
+        if panel.isVisible { if panel.mode.name == "apps" { panel.requery() } } else { prewarm() }
+    }
+
+    /// Draws the icons of apps that are new or were updated. With none it only compares their dates.
+    private func loadIcons(_ apps: [AppEntry]) {
+        let paths = apps.map(\.path), points = LauncherPanel.iconPoints(panel.config), scale = panel.backingScaleFactor, space = panel.pixelSpace
+        Task.detached(priority: .utility) {
+            guard IconCache.shared.preload(paths, points: points, scale: scale, space: space) else { return }
+            await MainActor.run { if self.panel.isVisible { self.panel.refresh() } else { self.prewarm() } }
         }
     }
 }

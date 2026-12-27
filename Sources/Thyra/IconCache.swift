@@ -367,14 +367,16 @@ final class IconCache: @unchecked Sendable {
     /// zero PNG decoding, zero dirty pixels). On a cold/empty cache or app update, renders missing
     /// icons across 4 bounded workers and publishes each icon immediately as soon as it is ready,
     /// then swaps in the single mmap atlas and releases all temporary dirty buffers.
-    func preload(_ paths: [String], points: CGFloat, scale: CGFloat, space: CGColorSpace) {
+    /// Whether an icon was drawn: of an app that is new or was updated.
+    @discardableResult
+    func preload(_ paths: [String], points: CGFloat, scale: CGFloat, space: CGColorSpace) -> Bool {
         let px = Int((points * scale).rounded())
-        guard px > 0, px <= 1024, !paths.isEmpty else { return }
+        guard px > 0, px <= 1024, !paths.isEmpty else { return false }
         let spaceHash = Int(CFHash(space))
         let aKey = AtlasKey(px: px, space: spaceHash)
         let url = atlasURL(px: px, space: space)
 
-        atlasQueue.sync {
+        return atlasQueue.sync {
             let existing: Atlas? = state.withLockUnchecked { s in
                 if let loaded = s.atlases[aKey] { return loaded }
                 let fromDisk = Atlas(url: url, expectedPx: px)
@@ -396,7 +398,7 @@ final class IconCache: @unchecked Sendable {
                     missing.append((path, mt))
                 }
             }
-            guard !missing.isEmpty || (existing != nil && existing!.entries.count > kept.count + 32) else { return }
+            guard !missing.isEmpty || (existing != nil && existing!.entries.count > kept.count + 32) else { return false }
 
             let rendered = OSAllocatedUnfairLock<[(Int, String, Int64, [UInt8])]>(uncheckedState: [])
             let workers = min(Self.coldWorkers, missing.count)
@@ -439,11 +441,9 @@ final class IconCache: @unchecked Sendable {
                             s.checkedAtlases.insert(aKey)
                             s.staleAtlasKeys = s.staleAtlasKeys.filter { $0.px != px || $0.space != spaceHash }
                             s.preloading.removeAll(keepingCapacity: false)
-                            for p in updatedPaths {
-                                let k = Key(path: p, px: px, space: spaceHash)
-                                s.atlasWrappers.removeValue(forKey: k)
-                                s.adHoc.removeValue(forKey: k)
-                            }
+                            // Also the ones for other displays, which are drawn again when they are wanted.
+                            s.atlasWrappers = s.atlasWrappers.filter { !updatedPaths.contains($0.key.path) }
+                            s.adHoc = s.adHoc.filter { !updatedPaths.contains($0.key.path) }
                         }
                     }
                 } catch {
@@ -451,6 +451,7 @@ final class IconCache: @unchecked Sendable {
                 }
             }
             malloc_zone_pressure_relief(nil, 0)
+            return !added.isEmpty
         }
     }
 
