@@ -85,10 +85,18 @@ struct PanelItem {
     var forceKill: (() -> Void)? = nil
     /// Context actions offered in ⌘K and through their own shortcuts.
     var extraActions: [PanelAction] = []
+    /// What dragging the row to another app hands over, asked for when the drag begins; empty when it is gone.
+    /// nil means the row can't be dragged.
+    var drag: (() -> [NSPasteboardWriting])? = nil
     let action: () -> Void
 
     /// A row that only says something, such as what to type; Enter does nothing.
     static func hint(_ text: String) -> PanelItem { PanelItem(title: text, symbol: "text.cursor", keepsOpen: true) {} }
+
+    /// Files and folders for a drag: their places only, without those that are gone.
+    static func files(_ paths: [String]) -> [NSPasteboardWriting] {
+        paths.filter(FileManager.default.fileExists(atPath:)).map { NSURL(fileURLWithPath: $0) }
+    }
 
     /// The copy action of a directory: puts its full path on the clipboard.
     static func copyPath(_ path: String) -> (title: String, run: () -> Void) {

@@ -8,7 +8,7 @@ import ThyraCore
 final class ClipboardExtension: LauncherExtension {
     static let id = "clipboard"
     private let host: ExtensionHost
-    let monitor = ClipboardMonitor()
+    let monitor: ClipboardMonitor
     private var paste = true
     private var placeholder = ""
     private var typewriteDelay = 8
@@ -16,9 +16,10 @@ final class ClipboardExtension: LauncherExtension {
     /// Escape, taken from every app while the typing goes on; it stops the typing.
     private var escape: HotKey?
 
-    init(host: ExtensionHost) {
+    init(host: ExtensionHost, monitor: ClipboardMonitor? = nil) {
         self.host = host
-        monitor.onThumbnail = { host.refresh("clipboard") }
+        self.monitor = monitor ?? ClipboardMonitor()
+        self.monitor.onThumbnail = { host.refresh("clipboard") }
     }
 
     func apply(_ s: ExtensionSettings) throws {
@@ -91,7 +92,8 @@ final class ClipboardExtension: LauncherExtension {
                 return PanelItem(title: entry.preview, symbol: thumb != nil ? nil : entry.image == nil ? "doc.text" : "photo", image: thumb,
                                  detail: { [unowned self] in detail(entry) },
                                  copy: paste ? ("Copy", { [unowned self] in _ = monitor.copy(entry) }) : nil,
-                                 launchTitle: paste ? "Paste" : "Copy") { [unowned self] in
+                                 launchTitle: paste ? "Paste" : "Copy",
+                                 drag: { [unowned self] in monitor.dragged(entry) }) { [unowned self] in
                     if monitor.copy(entry), paste { host.paste() }
                 }
             }

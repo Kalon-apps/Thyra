@@ -10,6 +10,8 @@ extension LauncherPanel {
     func handle(_ event: NSEvent) -> NSEvent? {
         // Its keys choose and accept the word; they are not the launcher's meanwhile.
         guard isKeyWindow, !composing else { return event }
+        // A key pressed during a drag belongs to it: Escape gives it up, and does not close the launcher too.
+        guard event.timestamp >= dragEndedAt else { return nil }
         let combo = KeyCombo(keyCode: event.keyCode, modifiers: Modifiers(event.modifierFlags))
         let k = config.keybinds
         if selected < results.count,
@@ -221,7 +223,7 @@ extension LauncherPanel {
         refresh()
     }
 
-    /// Clicking a row runs it.
+    /// Clicking a row runs it: on the press, or when the button is let go if the row can also be dragged.
     override func mouseDown(with event: NSEvent) {
         guard let root = contentView else { return super.mouseDown(with: event) }
         let point = root.convert(event.locationInWindow, from: nil)
@@ -262,12 +264,16 @@ extension LauncherPanel {
             : rows.indices.first(where: { !rows[$0].isHidden && rows[$0].frame.contains(point) })
         guard let i = index else { return super.mouseDown(with: event) }
         selected = offset + i
-        launchSelected()
+        guard mode.gridCellSize == nil, results[selected].drag != nil else { return launchSelected() }
+        pressed = PressedRow(item: results[selected], content: rows[i].content, frame: rows[i].frame, point: event.locationInWindow)
     }
 
     func launchSelected() {
         guard selected < results.count else { return }
-        let item = results[selected]
+        launch(results[selected])
+    }
+
+    func launch(_ item: PanelItem) {
         if item.keepsOpen { item.action(); return }
         dismiss(restoreFocus: item.restoresFocus)
         item.action()

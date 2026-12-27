@@ -214,6 +214,7 @@ extension AppDelegate {
                                                    configuration: NSWorkspace.OpenConfiguration())
                 recordLaunch(key)
             }
+            row.drag = { PanelItem.files([entry.path]) }
             row.setAlias = { [unowned self] in presentAliasMode(.app(entry.name)) }
             row.bury = { [unowned self] in bury(.app(entry.name)) }
             row.aliases = aliases(for: .app(entry.name))

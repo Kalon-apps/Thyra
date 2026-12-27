@@ -101,13 +101,14 @@ final class FilesExtension: LauncherExtension {
         }
     }
 
-    private func item(_ hit: FileRow) -> PanelItem {
+    func item(_ hit: FileRow) -> PanelItem {
         PanelItem(title: hit.name, image: icon(hit.iconKey),
                   kind: ItemKind(label: hit.folder, standalone: true),
                   restoresFocus: false,
                   copy: hit.isDirectory ? PanelItem.copyPath(hit.path) : nil,
                   // Taildrop takes files only.
-                  extraActions: hit.isDirectory ? [] : actions(hit.path)) { [opener] in
+                  extraActions: hit.isDirectory ? [] : actions(hit.path),
+                  drag: { PanelItem.files([hit.path]) }) { [opener] in
             if !opener(hit.path) { NSWorkspace.shared.open(URL(fileURLWithPath: hit.path)) }
         }
     }
@@ -123,7 +124,7 @@ final class FilesExtension: LauncherExtension {
 
 /// Prepare only the top hits on the Spotlight queue. Reusing the last answer as
 /// the user types must never stat an extensionless file on the main thread.
-private struct FileRow: Equatable, Sendable {
+struct FileRow: Equatable, Sendable {
     let path: String, name: String, folder: String, iconKey: String
     let isDirectory: Bool
 

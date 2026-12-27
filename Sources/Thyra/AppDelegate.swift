@@ -105,8 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if recording { unregisterHotKeys() } else { registerHotKey() }
         }
         reminders.onHit = { [weak self] in
-            guard let self, Self.closesForAnotherApp(recording: panel.isRecordingHotkey, closeOnFocusLoss: config.closeOnFocusLoss,
-                                                     staysOpen: panel.mode.staysOpen) else { return }
+            guard let self, Self.closesForAnotherApp(recording: panel.isRecordingHotkey, dragging: panel.dragging,
+                                                     closeOnFocusLoss: config.closeOnFocusLoss, staysOpen: panel.mode.staysOpen) else { return }
             panel.dismiss(restoreFocus: false) // the shortcut's owner is moving focus
         }
         panel.onVisibilityChange = { [weak self] visible in
@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.catalogStore?.rows.made.removeAll(keepingCapacity: false)
             self.clipboard.monitor.trimThumbnails(keeping: 16, preferNewest: true)
+            self.clipboard.monitor.removeDraggedPictures()
         }
         // Talking to the login item service can take a while; it need not hold up the first open.
         if !measuring { DispatchQueue.main.async { [unowned self] in syncLoginItem() } }
@@ -217,8 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         !panelOpen && target != nil && target == front
     }
 
-    nonisolated static func closesForAnotherApp(recording: Bool, closeOnFocusLoss: Bool, staysOpen: Bool) -> Bool {
-        !recording && closeOnFocusLoss && !staysOpen
+    nonisolated static func closesForAnotherApp(recording: Bool, dragging: Bool = false, closeOnFocusLoss: Bool, staysOpen: Bool) -> Bool {
+        !recording && !dragging && closeOnFocusLoss && !staysOpen
     }
 
     lazy var extensionHost: ExtensionHost = {

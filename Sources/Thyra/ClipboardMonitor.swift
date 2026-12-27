@@ -2,15 +2,24 @@ import AppKit
 import CryptoKit
 import ThyraCore
 
-/// The TIFF of a copied image, made only when an app asks for it. Most apps take the PNG, and the TIFF
-/// of a large image takes 70 ms to make, which would delay the paste.
-private final class TIFFProvider: NSObject, NSPasteboardItemDataProvider {
-    private let png: Data
-    init(png: Data) { self.png = png }
+/// A copied image in the forms an app may ask for, each made only then. Most apps take the PNG, and the TIFF
+/// of a large image takes 70 ms to make, which would delay the paste. A dragged one is also offered as a file.
+private final class PictureProvider: NSObject, NSPasteboardItemDataProvider {
+    private let png: () -> Data?
+    private let file: (Data) -> URL?
+    init(png: @escaping () -> Data?, file: @escaping (Data) -> URL? = { _ in nil }) {
+        self.png = png
+        self.file = file
+    }
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
-        guard type == .tiff, let tiff = NSImage(data: png)?.tiffRepresentation else { return }
-        item.setData(tiff, forType: .tiff)
+        guard let png = png() else { return }
+        switch type {
+        case .png: item.setData(png, forType: .png)
+        case .tiff: if let tiff = NSImage(data: png)?.tiffRepresentation { item.setData(tiff, forType: .tiff) }
+        case .fileURL: if let file = file(png) { item.setString(file.absoluteString, forType: .fileURL) }
+        default: break
+        }
     }
 }
 
@@ -31,7 +40,7 @@ final class ClipboardMonitor {
     /// A thumbnail that was asked for, or the saved history, is ready.
     var onThumbnail: () -> Void = {}
     /// Kept while its image is on the pasteboard.
-    private var tiffProvider: TIFFProvider?
+    private var pictureProvider: PictureProvider?
     /// Cached 256-bit key from the login keychain, used to encrypt persisted history and images.
     private var encryptionKey: SymmetricKey?
     /// Where the encryption key comes from; tests pass nil so nothing reaches the Keychain.
@@ -289,8 +298,8 @@ final class ClipboardMonitor {
             pb.clearContents()
             let item = NSPasteboardItem()
             item.setData(png, forType: .png)
-            let provider = TIFFProvider(png: png)
-            tiffProvider = provider
+            let provider = PictureProvider(png: { png })
+            pictureProvider = provider
             item.setDataProvider(provider, forTypes: [.tiff])
             pb.writeObjects([item])
         } else {
@@ -302,6 +311,50 @@ final class ClipboardMonitor {
         again.date = Date()
         if history.add(again) { save() }
         return true
+    }
+
+    // MARK: Dragging
+
+    /// Where the files of dragged pictures are made.
+    var draggedFolder = FileManager.default.temporaryDirectory.appendingPathComponent("thyra-dragged-pictures", isDirectory: true)
+
+    /// What dragging an entry hands over; empty when its files or its picture are gone. The history stays as it is.
+    func dragged(_ entry: ClipEntry) -> [NSPasteboardWriting] {
+        if let files = entry.files { return PanelItem.files(files) }
+        guard let image = entry.image else { return [entry.text as NSString] }
+        let kept = imageURL(image), key = key(), folder = draggedFolder, date = entry.date
+        guard FileManager.default.fileExists(atPath: kept.path) else { return [] }
+        let item = NSPasteboardItem()
+        // Chats want a file, editors the picture itself. It is read each time one is asked for, so none stays in memory.
+        item.setDataProvider(PictureProvider(png: { Self.readImageData(at: kept, key: key) },
+                                             file: { Self.draggedFile($0, date: date, in: folder) }), forTypes: [.fileURL, .png, .tiff])
+        return [item]
+    }
+
+    nonisolated private static func draggedFile(_ png: Data, date: Date, in folder: URL) -> URL? {
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        // In a folder of its own, so that two pictures of one second keep their names.
+        let own = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let file = own.appendingPathComponent("Image \(stamp.string(from: date)).png")
+        do {
+            try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try png.write(to: file)
+            return file
+        } catch {
+            NSLog("thyra: could not make a file of the dragged picture: \(error)")
+            return nil
+        }
+    }
+
+    /// Removes the files of dragged pictures after an hour; a chat may read them only when the message is sent.
+    func removeDraggedPictures(now: Date = Date()) {
+        let made = (try? FileManager.default.contentsOfDirectory(at: draggedFolder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        for folder in made {
+            guard let date = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate, now.timeIntervalSince(date) > 3600 else { continue }
+            try? FileManager.default.removeItem(at: folder)
+        }
     }
 
     /// A small version of an entry's image for its row. Making one reads the whole image (70 ms for a

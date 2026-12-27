@@ -144,7 +144,8 @@ final class PDFExtension: LauncherExtension {
                 let doc = shown[i]
                 return PanelItem(title: doc.name, iconPath: doc.path,
                                  kind: ItemKind(label: FileSearch.folder(of: doc.path, home: home), standalone: true),
-                                 restoresFocus: false, extraActions: actions(doc.path)) { [unowned self] in _ = open(doc.path) }
+                                 restoresFocus: false, extraActions: actions(doc.path),
+                                 drag: { PanelItem.files([doc.path]) }) { [unowned self] in _ = open(doc.path) }
             }
         }, onClose: host.backToRoot)
     }

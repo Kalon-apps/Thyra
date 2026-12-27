@@ -10,6 +10,7 @@ extension LauncherPanel {
         cancelIdleCleanup()
         if isVisible { self.mode.onLeave?() }
         self.mode = mode
+        pressed = nil
         chooseInput()
         setPlaceholder()
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
@@ -91,6 +92,7 @@ extension LauncherPanel {
         if wasVisible { mode.onLeave?(); onVisibilityChange(false); watchApps(false) }
         if case .recording = overlay { onRecording(false) }
         overlay = .none
+        pressed = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         orderOut(nil)
@@ -128,7 +130,7 @@ extension LauncherPanel {
     func windowDidResignKey(_ notification: Notification) {
         // The keys go elsewhere now, and the global hotkeys rest until the recording ends.
         if isRecordingHotkey { finishRecording("Cancelled") }
-        if config.closeOnFocusLoss, !mode.staysOpen { dismiss(restoreFocus: false) }
+        if config.closeOnFocusLoss, !mode.staysOpen, !dragging { dismiss(restoreFocus: false) }
     }
 
     /// Open but another window has focus: only with close_on_focus_loss off.

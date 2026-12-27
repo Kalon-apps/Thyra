@@ -665,6 +665,21 @@ final class RowView: NSView {
     /// Draws the row now if it has changed, even in a hidden window, which is never asked to draw.
     func drawIfStale() { updateLayer() }
 
+    /// The icon and title of a row on a small card, to go with the pointer while the row is dragged.
+    static func picture(of content: RowContent, size: NSSize, style: RowStyle, background: NSColor) -> NSImage {
+        let row = RowView(style: style)
+        row.frame.size = size
+        row.content = content
+        let l = row.layout(scale: 2)
+        return NSImage(size: NSSize(width: l.leftWidth + style.pad / 2, height: size.height), flipped: true) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            background.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
+            row.drawLeft(l, in: ctx, scale: 2)
+            return true
+        }
+    }
+
     /// Only reached when something draws the view outside its layers, as --snapshot does.
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }

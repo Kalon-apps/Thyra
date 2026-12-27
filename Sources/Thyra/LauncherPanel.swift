@@ -114,6 +114,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Index of the first result shown; the visible rows are a window onto `results`.
     var offset = 0
     var keyMonitor: Any?
+    /// A row that can be dragged, from the press of the button until it is let go or the drag begins.
+    var pressed: PressedRow?
+    /// When the last drag ended, in seconds since the start of the Mac; endless while one goes on.
+    var dragEndedAt: TimeInterval = 0
+    /// Hands a drag to macOS; tests put their own in its place.
+    lazy var startDrag: ([NSDraggingItem], NSEvent) -> Void = { [unowned self] items, event in
+        contentView?.beginDraggingSession(with: items, event: event, source: self)
+    }
     /// Trackpad scroll distance not yet turned into whole rows.
     var scrollRemainder: CGFloat = 0
     let visibleIcons = IconCache.Visible()
