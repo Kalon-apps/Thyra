@@ -304,7 +304,15 @@ final class ClipboardMonitor {
             pb.writeObjects([item])
         } else {
             pb.clearContents()
-            pb.setString(entry.text, forType: .string)
+            // Files that are still there are put back as files, so that they can be pasted as such.
+            let files = PanelItem.files(entry.files ?? [])
+            if files.isEmpty {
+                pb.setString(entry.text, forType: .string)
+            } else {
+                pb.writeObjects(files)
+                // Their names beside them, for a place that takes only text. It reads all items' text as one.
+                pb.pasteboardItems?.first?.setString(entry.text, forType: .string)
+            }
         }
         lastChange = pb.changeCount
         var again = entry

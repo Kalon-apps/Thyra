@@ -16,6 +16,35 @@ import ThyraCore
         #expect(pasteboard.string(forType: .string) == "kept")
     }
 
+    /// What was copied in a file manager is put back as files, with their names beside them as before.
+    @Test func copiedFilesComeBackAsFiles() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("thyra-copy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = ["a.txt", "b.txt"].map { folder.appendingPathComponent($0).path }
+        for file in files { try Data().write(to: URL(fileURLWithPath: file)) }
+        let monitor = ClipboardMonitor(loadKey: nil, imageFolder: folder.appendingPathComponent("images"))
+        let entry = ClipEntry(text: "a.txt\nb.txt", date: Date(), files: files)
+        func copied() -> [String] {
+            (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map(\.path)
+        }
+
+        #expect(monitor.copy(entry, to: pasteboard))
+        #expect(copied() == files)
+        #expect(pasteboard.string(forType: .string) == entry.text)
+
+        // One that is gone is left out; with none left the names are still there.
+        try FileManager.default.removeItem(atPath: files[0])
+        #expect(monitor.copy(entry, to: pasteboard))
+        #expect(copied() == [files[1]])
+        try FileManager.default.removeItem(atPath: files[1])
+        #expect(monitor.copy(entry, to: pasteboard))
+        #expect(copied().isEmpty)
+        #expect(pasteboard.string(forType: .string) == entry.text)
+    }
+
     /// A spreadsheet puts its cells on the clipboard as text and as a picture of them.
     @Test func textThatComesWithAPictureOfItIsKeptAsText() {
         #expect(ClipboardMonitor.textWins("a\t1\nb\t2"))
