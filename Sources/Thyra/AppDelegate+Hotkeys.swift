@@ -20,26 +20,31 @@ extension AppDelegate {
             let reserved = [config.hotkey] + [config.colorPicker.hotkey].compactMap { $0 }
             if reserved.contains(combo) { return "\(combo.symbols.joined()) is already a Thyra shortcut" }
         }
-        if let error = editConfig({ text in
-            func write(_ table: String, _ key: String, _ value: String?) {
-                text = ConfigWriter.set(text, table: table, key: key, value: value)
-            }
-            if let combo {
-                for (name, c) in config.appHotkeys where c == combo && target != .app(name) { write("hotkeys.apps", name, nil) }
-                for (id, c) in config.commandHotkeys where c == combo && target != .command(id) { write("hotkeys.commands", id, nil) }
-            }
-            switch target {
-            case .app(let name):
-                // Reuse the key as already written, so "safari" and "Safari" don't both end up in the file.
-                let key = config.appHotkeys.keys.first { $0.lowercased() == name.lowercased() } ?? name
-                write("hotkeys.apps", key, combo?.configString)
-            case .command(let id):
-                // Removing a hotkey the defaults set writes "" over it, so the default doesn't come back.
-                let fallback = Config.standard.commandHotkeys[id] == nil ? nil : ""
-                write("hotkeys.commands", id, combo?.configString ?? fallback)
-            }
-        }) { return error }
+        if let error = editConfig({ text in text = Self.settingHotkey(combo, for: target, in: text, config: config) }) { return error }
         return combo.map { "\(label): \($0.symbols.joined(separator: " "))" } ?? "Removed hotkey for \(label)"
+    }
+
+    /// The config's text with these keys for this item and for no other.
+    static func settingHotkey(_ combo: KeyCombo?, for target: HotkeyTarget, in old: String, config: Config) -> String {
+        var text = old
+        // Taking away a hotkey the defaults set writes "" over it, so the default doesn't come back.
+        func without(_ id: String) -> String? { Config.standard.commandHotkeys[id] == nil ? nil : "" }
+        func write(_ table: String, _ key: String, _ value: String?) {
+            text = ConfigWriter.set(text, table: table, key: key, value: value)
+        }
+        if let combo {
+            for (name, c) in config.appHotkeys where c == combo && target != .app(name) { write("hotkeys.apps", name, nil) }
+            for (id, c) in config.commandHotkeys where c == combo && target != .command(id) { write("hotkeys.commands", id, without(id)) }
+        }
+        switch target {
+        case .app(let name):
+            // Reuse the key as already written, so "safari" and "Safari" don't both end up in the file.
+            let key = config.appHotkeys.keys.first { $0.lowercased() == name.lowercased() } ?? name
+            write("hotkeys.apps", key, combo?.configString)
+        case .command(let id):
+            write("hotkeys.commands", id, combo?.configString ?? without(id))
+        }
+        return text
     }
 
     /// A command's hotkey with text typed in the root search: the command takes that text, if it can.
