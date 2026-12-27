@@ -24,3 +24,26 @@ import ThyraCore
         #expect(list.mode.search("two").selectionIDs == ["two"])
     }
 }
+
+/// A scan of the apps ends a moment after the launcher opens, when someone may already have gone to another row.
+@Suite @MainActor struct RescanSelectionTests {
+    @Test func aChosenRowAndAnOpenMenuStayWithTheirApp() {
+        var names = ["Mail", "Safari"]
+        let panel = LauncherPanel(config: Config.standard)
+        panel.prewarm(PanelMode(name: "apps", placeholder: "", search: { _ in PanelResults(names.map { PanelItem(title: $0, action: {}) }) }))
+        panel.selected = 1
+        names = ["Calendar", "Mail", "Safari"]
+        panel.listChanged()
+        #expect(panel.results[panel.selected].title == "Safari")
+        panel.overlay = .actions
+        names = ["Calendar", "Notes", "Safari"]
+        panel.listChanged()
+        #expect(panel.results[panel.selected].title == "Safari")
+        // Nothing was chosen: the first row is the best match of the new list.
+        panel.overlay = .none
+        panel.selected = 0
+        names = ["Books", "Safari"]
+        panel.listChanged()
+        #expect(panel.results[panel.selected].title == "Books")
+    }
+}

@@ -172,7 +172,7 @@ extension AppDelegate {
     }
 
     private func showApps() {
-        if panel.isVisible { if panel.mode.name == "apps" { panel.requery() } } else { prewarm() }
+        if panel.isVisible { if panel.mode.name == "apps" { panel.listChanged() } } else { prewarm() }
     }
 
     /// Draws the icons of apps that are new or were updated. With none it only compares their dates.

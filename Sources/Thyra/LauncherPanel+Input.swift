@@ -326,6 +326,19 @@ extension LauncherPanel {
         requery()
     }
 
+    /// A new list arrived while the launcher is open. An open menu stays with its row, and a chosen row stays chosen.
+    func listChanged() {
+        guard overlay == .none else { return }
+        // At the top nothing was chosen yet: the best match of the new list belongs there.
+        let chosen = selected > 0 && selected < results.count ? results[selected] : nil
+        requery()
+        guard let chosen, let index = (0..<results.count).first(where: { results[$0].title == chosen.title && results[$0].iconPath == chosen.iconPath })
+        else { return }
+        selected = index
+        offset = max(0, selected - rows.count + 1)
+        refresh()
+    }
+
     func requery() {
         query = inputText
         results = mode.search(query)
