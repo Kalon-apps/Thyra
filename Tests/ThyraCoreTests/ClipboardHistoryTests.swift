@@ -98,6 +98,18 @@ import Testing
         #expect(history.entries.map(\.text) == [unicode, ascii])
     }
 
+    @Test func copiedFilesKeepTheirPlaces() throws {
+        let name = ClipEntry(text: "a.pdf", date: date)
+        let one = ClipEntry(text: "a.pdf", date: date, files: ["/one/a.pdf"]), two = ClipEntry(text: "a.pdf", date: date, files: ["/two/a.pdf"])
+        var history = ClipboardHistory(limit: 5)
+        // Files of one name in two folders are two copies, and the name as text is a third.
+        for entry in [name, one, two, one] { history.add(entry) }
+        #expect(history.entries == [one, two, name])
+        let saved = try JSONEncoder().encode(history.entries)
+        #expect(try JSONDecoder().decode([ClipEntry].self, from: saved) == history.entries)
+        #expect(try JSONDecoder().decode(ClipEntry.self, from: Data(#"{"text":"a.pdf","date":0}"#.utf8)).files == nil)
+    }
+
     @Test func limitsTrimOldEntriesAndClearRemovesImageReferences() {
         let entries = [ClipEntry(image: image, date: date + 1), ClipEntry(text: "older", date: date)]
         var history = ClipboardHistory(limit: 0, entries: entries)

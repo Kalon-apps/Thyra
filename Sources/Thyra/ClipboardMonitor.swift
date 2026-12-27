@@ -214,6 +214,11 @@ final class ClipboardMonitor {
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChange else { return }
         lastChange = pb.changeCount
+        read(pb)
+    }
+
+    /// Takes what was copied into the history.
+    func read(_ pb: NSPasteboard) {
         let types = Set((pb.types ?? []).map(\.rawValue))
         guard ClipboardHistory.allowsPasteboardTypes(types) else { return }
         let front = NSWorkspace.shared.frontmostApplication
@@ -223,7 +228,8 @@ final class ClipboardMonitor {
         if !isFile, !Self.textWins(pb.string(forType: .string)), let data = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
             addImage(data, source: source, sourcePath: sourcePath)
         } else if let text = pb.string(forType: .string) {
-            if history.add(text, source: source, sourcePath: sourcePath) { save() }
+            let files = isFile ? pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] : nil
+            if history.add(text, source: source, sourcePath: sourcePath, files: files?.map(\.path)) { save() }
         }
     }
 

@@ -22,6 +22,8 @@ public struct ClipEntry: Codable, Hashable, Sendable {
     /// The copied text; empty for an image.
     public let text: String
     public let image: ClipImage?
+    /// Where the copied files are, when files were copied; the text is their names.
+    public let files: [String]?
     public var date: Date
     /// The app that was in front when it was copied, and its bundle path for the icon.
     public var source: String?
@@ -34,8 +36,9 @@ public struct ClipEntry: Codable, Hashable, Sendable {
     fileprivate let matchBytes: [UInt8]
     fileprivate let mask: UInt64
 
-    public init(text: String, date: Date, source: String? = nil, sourcePath: String? = nil) {
+    public init(text: String, date: Date, source: String? = nil, sourcePath: String? = nil, files: [String]? = nil) {
         self.text = text
+        self.files = files?.isEmpty == true ? nil : files
         image = nil
         self.date = date
         self.source = source
@@ -49,6 +52,7 @@ public struct ClipEntry: Codable, Hashable, Sendable {
 
     public init(image: ClipImage, date: Date, source: String? = nil, sourcePath: String? = nil) {
         text = ""
+        files = nil
         self.image = image
         self.date = date
         self.source = source
@@ -64,7 +68,7 @@ public struct ClipEntry: Codable, Hashable, Sendable {
 
     fileprivate func hasSameContent(as entry: Self) -> Bool {
         if let image { return image.file == entry.image?.file }
-        return entry.image == nil && text == entry.text
+        return entry.image == nil && text == entry.text && files == entry.files
     }
 
     /// Rows for the details pane, without the copy date (formatted by the app in the user's locale).
@@ -112,7 +116,7 @@ public struct ClipEntry: Codable, Hashable, Sendable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case text, image, date, source, sourcePath = "source_path" }
+    private enum CodingKeys: String, CodingKey { case text, image, files, date, source, sourcePath = "source_path" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -122,13 +126,15 @@ public struct ClipEntry: Codable, Hashable, Sendable {
         if let image = try c.decodeIfPresent(ClipImage.self, forKey: .image) {
             self.init(image: image, date: date, source: source, sourcePath: path)
         } else {
-            self.init(text: try c.decode(String.self, forKey: .text), date: date, source: source, sourcePath: path)
+            self.init(text: try c.decode(String.self, forKey: .text), date: date, source: source, sourcePath: path,
+                      files: try c.decodeIfPresent([String].self, forKey: .files))
         }
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         if let image { try c.encode(image, forKey: .image) } else { try c.encode(text, forKey: .text) }
+        try c.encodeIfPresent(files, forKey: .files)
         try c.encode(date, forKey: .date)
         try c.encodeIfPresent(source, forKey: .source)
         try c.encodeIfPresent(sourcePath, forKey: .sourcePath)
@@ -166,12 +172,13 @@ public struct ClipboardHistory: Sendable {
 
     /// Records copied text, moving an existing identical entry to the front. Returns whether anything changed.
     @discardableResult
-    public mutating func add(_ text: String, at date: Date = Date(), source: String? = nil, sourcePath: String? = nil) -> Bool {
+    public mutating func add(_ text: String, at date: Date = Date(), source: String? = nil, sourcePath: String? = nil,
+                             files: [String]? = nil) -> Bool {
         // Counting characters walks the whole text, so a huge copy is ruled out without reading past the limit.
         let fits = text.utf8.count <= Self.maxLength
             || text.index(text.startIndex, offsetBy: Self.maxLength + 1, limitedBy: text.endIndex) == nil
         guard fits, !text.allSatisfy(\.isWhitespace) else { return false }
-        return add(ClipEntry(text: text, date: date, source: source, sourcePath: sourcePath))
+        return add(ClipEntry(text: text, date: date, source: source, sourcePath: sourcePath, files: files))
     }
 
     /// Records an entry, moving an existing copy of the same thing to the front. Returns whether anything changed.
