@@ -47,3 +47,27 @@ import ThyraCore
         #expect(panel.results[panel.selected].title == "Books")
     }
 }
+
+/// Rows such as working agents and file results arrive above the chosen one while the launcher is open.
+@Suite @MainActor struct ArrivingRowsSelectionTests {
+    @Test func theChosenRowStaysChosenWhenRowsComeAndGoAboveIt() {
+        var names = ["Mail", "Safari", "Notes"]
+        let panel = LauncherPanel(config: Config.standard)
+        panel.prewarm(PanelMode(name: "apps", placeholder: "", search: { _ in PanelResults(names.map { PanelItem(title: $0, action: {}) }) }))
+        panel.selected = 1
+        names = ["agent", "Mail", "Safari", "Notes"]
+        panel.reloadResults()
+        #expect(panel.results[panel.selected].title == "Safari")
+        names = ["Safari", "Notes"]
+        panel.reloadResults()
+        #expect(panel.results[panel.selected].title == "Safari")
+        // A row that renames itself, such as Start turning into Stop, keeps its place.
+        panel.selected = 0
+        names = ["Mail", "Stop", "Notes"]
+        panel.reloadResults()
+        panel.selected = 1
+        names = ["Mail", "Start", "Notes"]
+        panel.reloadResults()
+        #expect(panel.results[panel.selected].title == "Start")
+    }
+}

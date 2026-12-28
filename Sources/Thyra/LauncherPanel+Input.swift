@@ -298,18 +298,31 @@ extension LauncherPanel {
     private func searchKeepingSelection() {
         let ids = results.selectionIDs
         let id = ids.flatMap { $0.indices.contains(selected) ? $0[selected] : nil }, moved = results.moved
+        // A list without IDs knows the chosen row by what it shows. At the top nothing was chosen yet.
+        let chosen = ids == nil && selected > 0 && selected < results.count ? results[selected] : nil, was = selected
         query = inputText
         results = mode.search(query)
         results.moved = moved
         if results.startsOnTop, !moved { selected = 0 }
         else if let id, let index = results.selectionIDs?.firstIndex(of: id) { selected = index }
+        else if let chosen, let index = nearest(chosen, to: was) { selected = index }
         else { selected = min(selected, max(0, results.count - 1)) }
-        if ids != nil || results.selectionIDs != nil {
+        if ids != nil || results.selectionIDs != nil || chosen != nil {
             offset = max(0, min(offset, results.count - rows.count, selected))
             if selected >= offset + rows.count { offset = max(0, selected - rows.count + 1) }
         } else {
             offset = min(offset, selected)
         }
+    }
+
+    /// Where the row is now, looked for from its old place outwards. Not far: each row looked at has to be made.
+    private func nearest(_ item: PanelItem, to old: Int) -> Int? {
+        for distance in 0...50 {
+            for index in [old - distance, old + distance] where index >= 0 && index < results.count {
+                if results[index].title == item.title && results[index].iconPath == item.iconPath { return index }
+            }
+        }
+        return nil
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -329,13 +342,7 @@ extension LauncherPanel {
     /// A new list arrived while the launcher is open. An open menu stays with its row, and a chosen row stays chosen.
     func listChanged() {
         guard overlay == .none else { return }
-        // At the top nothing was chosen yet: the best match of the new list belongs there.
-        let chosen = selected > 0 && selected < results.count ? results[selected] : nil
-        requery()
-        guard let chosen, let index = (0..<results.count).first(where: { results[$0].title == chosen.title && results[$0].iconPath == chosen.iconPath })
-        else { return }
-        selected = index
-        offset = max(0, selected - rows.count + 1)
+        searchKeepingSelection()
         refresh()
     }
 
